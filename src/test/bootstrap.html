@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<head>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <meta charset="UTF-8">
+    <title>Bootstrap HTML</title>
+</head>
+<body>
+
+<div class="container-xl">  <!-- container-xl - съдържанието в контейнера не надвишава 1400 px XL -->
+    <div class="row gy-4 ">  <!-- row - задължителен клас компонент за Bootstrap grid. gy-4 слага празно вертикална простанство (gap) между колоните, когато са една под друга, когато при по-малък екран колоните са една върху друга -->
+        <div class="col-md-4 d-flex"> <!-- col-md-4 -ако екрана е по-малък от 768px md, колоните стават една върху друга. Въпреки неравното съдържание на колоната по вертикал се оравнява с другите -->
+            <!-- задължително трябва да сложим долния div wrap, акого няма използваме само горния column div, което е по-логично, не може да се даде отстояние
+            между колоните, колоните се запулват докрая, без хоризонтално отстояние --->
+            <div  class="p-3 flex-fill" style="background-color: bisque; border: 1px solid #ccc;"> <!-- flex-fill ако няма съдържание по хоризонтал до края на колоната , това разпъва колоната. -->
+            StayAliveShop is a ...
+            </div>
+            </div>
+        <div class="col-md-4 d-flex">
+            <div  class="p-3" style="background-color: bisque; border: 1px solid #ccc;">
+            hen you're lost, injured, or in distress, visibility is vital. Signaling isn’t just a survival extra — it’s a lifeline. In the wilderness or an emergency, it can mean the difference between rescue and tragedy.
+
+            There are several key types of signaling tools:
+
+            Visual: strobe lights, mirrors, glow sticks, and high-visibility flags catch the eye, even in low light.
+            Audible: whistles, air horns, and sirens cut through distance and noise.
+            Electronic: PLBs and laser distress lights are essential in modern survival.
+            StayAliveShop offers a full range of reliable signaling gear — from compact EDC tools to professional-grade devices. Whatever your mission, we’ve got what you need to be seen and heard.
+
+            Don’t take chances. Add signaling tools to your survival kit — because being found starts with being seen.
+                </div>
+        </div>
+        <div class="col-md-4 d-flex">
+            <div  class="p-3" style="background-color: bisque; border: 1px solid #ccc;">
+            StayAliveShop is a leading European online retailer for survival gear, camping equipment, EDC tools, and self-defense essentials. With 20+ years of experience, we offer a curated selection of trusted brands for professionals and outdoor enthusiasts alike.
+
+            One of our top partners is Cold Steel — a legendary American brand known for innovation in knife design and locking systems. Since 1980, Cold Steel has set the standard for toughness, sharpness, and reliability.
+
+            We're excited to present their 2025 knife lineup, including standout models like the Recon 1 XL, Colossus, and a new edition of the iconic Espada. Made with premium steels like CTS-XHP and S35VN and backed by the industry-leading Tri-Ad Lock, these blades deliver serious strength and sleek craftsmanship.
+
+            As one fan put it: “Super hyped for the return of some knives I missed out on!” The excitement is real — and the quality speaks for itself.
+            </div>
+            </div>
+    </div>
+</div>
+
+</body>
+</html>

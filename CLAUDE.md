@@ -1,0 +1,25 @@
+# Project Rules
+- The core idea of the project: Make new version of the website StayAliveShop.com, which is an online store for knives, axes, machetes, and related products. I have implemented a new HTML design and refactored parts of the PHP backend, including classes and methods, while still reusing some of the existing code. The product data is taken from the old version of the site, using the existing database and its structure and item  pictures.
+- This is BUlgarian version of site
+- Now i make two nw version one StayAliveShop.com  (or domain StayAliveShop.eu) for international users and market in English, and another StayAliveShop.bg in Bulgarian for Bulgarian market. Two version have same design, and same php code but in diferent project. This is internationl English project. 
+- Language: PHP 8.3
+- Database: MySQL 5.2.1
+- Coding standard: PSR-12
+- Always use PDO for database queries
+- Comments in English
+- Use prepared statements for all database interactions
+- Use a Bootstrap 5.3 for CSS help
+- Use a Mobile-First aproach. It is importtant public site to be goog visible on mobile phones.
+- The project have two main directories 'documents' and 'src'. 
+- In 'documents' are all describing documents - how work a code, code standarts, describe html and ccs basic rules and main classes. Some texts are in Bulgarian, some in English.
+- In 'src' folder are source code - scripts , php, html and css.
+- Html with CSS+Bootstrap 5.3  Model for all pages is  src/index1.html
+- PHP Page building model is script src/item.php
+- Every php page have a header.php and footer.php included
+- Every separated php file is in <main role="main"> </main>  header.php add header and footer.php add footer of generated html page.
+- Every page must have a <?php include("incl-warning.php"); ?> in <main role="main">
+- Every page which have a JavaScript code must have on the end $include_footer_js=<<<'JS'  ... - with JavaScript code here. 
+- Use namespaces and autoloading, all my require_once __DIR__ . '/settings17/incl.php';
+- In src/WMS directory is administrative part of the project, only accessible for admin users
+- When you create a new methods on class , or class, name of the method or name of the class to be finisch with "_CC" from Claude code
+- Before each task, read documents/SYSTEM_SUMMARY.md

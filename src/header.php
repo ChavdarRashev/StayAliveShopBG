@@ -83,9 +83,9 @@ unset($_hItem);
 
                 <div class="d-flex align-items-center header-bar1 flex-wrap">
 
-                    <div class="header-item"><a href="/<?= SITE_LANG === 'en' ? 'about-us' : 'za-nas' ?>">ABOUT US</a></div>
-                    <div class="header-item"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>">WE SHIP INTERNATIONALLY</a></div>
-                    <div class="header-item"><a href="/<?= SITE_LANG === 'en' ? 'contacts' : 'kontakti' ?>">CONTACT US</a></div>
+                    <div class="header-item"><a href="/<?= SITE_LANG === 'en' ? 'about-us' : 'za-nas' ?>">ЗА НАС</a></div>
+                    <div class="header-item"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>">ДОСТАВЯМЕ В ЧУЖБИНА</a></div>
+                    <div class="header-item"><a href="/<?= SITE_LANG === 'en' ? 'contacts' : 'kontakti' ?>">КОНТАКТИ</a></div>
                     <div class="header-item">
                         <svg xmlns="http://www.w3.org/2000/svg" height="1em" viewBox="0 0 122.88 122.27" fill="currentColor" style="vertical-align:middle;"> <path d="M33.84,50.25c4.13,7.45,8.89,14.6,15.07,21.12c6.2,6.56,13.91,12.53,23.89,17.63c0.74,0.36,1.44,0.36,2.07,0.11 c0.95-0.36,1.92-1.15,2.87-2.1c0.74-0.74,1.66-1.92,2.62-3.21c3.84-5.05,8.59-11.32,15.3-8.18c0.15,0.07,0.26,0.15,0.41,0.21 l22.38,12.87c0.07,0.04,0.15,0.11,0.21,0.15c2.95,2.03,4.17,5.16,4.2,8.71c0,3.61-1.33,7.67-3.28,11.1 c-2.58,4.53-6.38,7.53-10.76,9.51c-4.17,1.92-8.81,2.95-13.27,3.61c-7,1.03-13.56,0.37-20.27-1.69 c-6.56-2.03-13.17-5.38-20.39-9.84l-0.53-0.34c-3.31-2.07-6.89-4.28-10.4-6.89C31.12,93.32,18.03,79.31,9.5,63.89 C2.35,50.95-1.55,36.98,0.58,23.67c1.18-7.3,4.31-13.94,9.77-18.32c4.76-3.84,11.17-5.94,19.47-5.2c0.95,0.07,1.8,0.62,2.25,1.44 l14.35,24.26c2.1,2.72,2.36,5.42,1.21,8.12c-0.95,2.21-2.87,4.25-5.49,6.15c-0.77,0.66-1.69,1.33-2.66,2.03 c-3.21,2.33-6.86,5.02-5.61,8.18L33.84,50.25z"/></svg>
                         <a href="tel:+359878205033">+359 878 205 033</a>
@@ -119,7 +119,7 @@ unset($_hItem);
                         <input type="text"
                                class="search-input"
                                id="site-search-input"
-                               placeholder="Search"
+                               placeholder="Търсене"
                                autocomplete="off">
                         <div id="site-search-dropdown" class="search-dropdown"></div>
 
@@ -143,7 +143,7 @@ unset($_hItem);
                     </div>
 
                     <div class="ms-2 login-text text-nowrap">
-                        <a href="login">login</a> / <a href="register">register</a>
+                        <a href="login">вход</a> / <a href="register">регистрация</a>
                     </div>
 
                     <!--
@@ -153,7 +153,7 @@ unset($_hItem);
                         <svg class="ms-5 me-2 align-middle" id="svg" version="1.1"  height="2.4rem" viewBox="0, 0, 400,400" xmlns="http://www.w3.org/2000/svg"><g id="svgg" transform="translate(400,0) scale(-1,1)"><path id="path0" d="M177.282 101.979 C 165.403 102.412,162.890 103.146,158.604 107.432 C 153.182 112.854,152.957 114.075,152.942 138.184 L 152.930 157.813 95.089 157.813 C 30.100 157.812,34.970 157.587,31.817 160.741 C 28.725 163.833,28.877 161.515,28.996 203.542 C 29.114 245.087,28.914 242.123,31.780 244.950 C 34.367 247.501,34.032 247.450,48.856 247.577 L 62.361 247.693 62.805 251.484 C 66.723 284.877,105.484 303.993,135.378 287.276 C 148.979 279.669,159.101 264.797,160.395 250.519 L 160.655 247.656 200.003 247.656 L 239.351 247.656 239.799 251.150 C 243.677 281.392,275.320 300.935,304.567 291.153 C 322.654 285.103,336.512 268.368,338.119 250.636 L 338.386 247.695 351.322 247.578 C 365.935 247.446,365.908 247.451,368.853 244.191 C 371.160 241.638,371.128 242.142,371.008 210.266 L 370.898 181.055 369.430 177.980 C 363.357 165.260,342.563 158.544,307.324 157.923 L 294.922 157.704 273.340 135.667 C 238.807 100.406,241.037 101.519,205.078 101.626 C 194.229 101.658,181.720 101.817,177.282 101.979 M228.906 120.459 C 234.518 122.313,234.064 121.911,262.109 149.830 L 288.477 176.079 303.906 176.321 C 330.451 176.738,342.371 178.633,351.465 183.882 L 353.125 184.840 353.125 206.873 L 353.125 228.906 344.788 228.906 L 336.452 228.906 335.961 227.246 C 334.269 221.519,329.416 213.801,324.219 208.570 C 298.742 182.934,254.507 192.697,241.759 226.770 L 240.959 228.906 200.000 228.906 L 159.041 228.906 158.240 226.767 C 147.928 199.205,117.141 186.501,90.246 198.709 C 78.877 203.870,67.694 216.232,64.431 227.246 L 63.939 228.906 55.798 228.906 L 47.656 228.906 47.656 202.637 L 47.656 176.367 109.277 176.367 L 170.898 176.367 170.973 150.195 C 171.014 135.801,171.058 123.112,171.071 121.999 C 171.100 119.395,168.286 119.620,200.000 119.690 C 224.716 119.744,226.922 119.803,228.906 120.459 M118.980 213.290 C 142.524 219.311,150.436 248.662,133.204 266.050 C 118.041 281.351,92.048 276.645,83.045 256.969 C 72.111 233.076,93.708 206.827,118.980 213.290 M297.070 213.452 C 333.219 223.246,324.547 277.523,287.192 275.274 C 250.114 273.042,247.383 219.810,283.984 212.746 C 286.004 212.356,294.771 212.829,297.070 213.452 " stroke="none" fill="#fecb36" fill-rule="evenodd" /></g></svg>
                     </div>
                     <div class="items-amount me-3 text-nowrap">
-                        items | amount
+                        артикули | сума
                     </div>
                 </div>
 
@@ -174,7 +174,7 @@ unset($_hItem);
                 <rect y="18" width="24" height="3" rx="1.5"/>
             </svg>
 
-            <span class="fw-bold">All</span>
+            <span class="fw-bold">Всички</span>
         </div>
 
         <div class="px-1 fw-bold">
@@ -209,7 +209,7 @@ unset($_hItem);
                     <div class="col-column">
                         <?php if ($_firstCol): ?>
                             <div class="hmenu-title">
-                                <a href="/<?= $_catSlugE ?>">All <?= $_catNameE ?></a>
+                                <a href="/<?= $_catSlugE ?>">Всички <?= $_catNameE ?></a>
                             </div>
                             <?php $_firstCol = false; ?>
                         <?php endif; ?>
@@ -238,7 +238,7 @@ unset($_hItem);
                             <a href="/knives/Cold-Steel-Voyager-XL-Vaquero-Plain-29AXV">
                                 <img src="/pictures/pic_trans_hmenu.png" alt="Cold Steel Voyager XL Vaquero Plain 29AXV" class="img-fluid w-100">
                                 <div class="hmenu-s-name flex-grow-1">
-                                    <p>Cold Steel Voyager XL Vaquero Plain 29AXV <span class="badge bg-success">New</span></p>
+                                    <p>Cold Steel Voyager XL Vaquero Plain 29AXV <span class="badge bg-success">Ново</span></p>
                                 </div>
                             </a>
                         </div>
@@ -249,7 +249,7 @@ unset($_hItem);
                             <a href="/knives/sharpeners">
                                 <img src="/pictures/pic_trans_hmenu1.png" alt="Sharpener Lansky Tri-Stone Benchstone" class="img-fluid w-100">
                                 <div class="hmenu-s-name flex-grow-1">
-                                    <p>Sharpener Lansky Tri-Stone Benchstone <span class="badge bg-primary">Best Seller</span></p>
+                                    <p>Sharpener Lansky Tri-Stone Benchstone <span class="badge bg-primary">Хит</span></p>
                                 </div>
                             </a>
                         </div>
@@ -260,7 +260,7 @@ unset($_hItem);
 
                     <?php if ($_mcIdx === 0 && !empty($_knifeBrands)): ?>
                     <div class="col-column">
-                        <div class="hmenu-title">Brands</div>
+                        <div class="hmenu-title">Марки</div>
                         <ul>
                             <?php foreach ($_knifeBrands as $_kb):
                                 $_kbSlug = htmlspecialchars($_kb['slug'], ENT_QUOTES, 'UTF-8');
@@ -293,7 +293,7 @@ unset($_hItem);
 
 
 
-            <h5 class="offcanvas-title" id="offcanvasExampleLabel">StayAliveShop Catalog</h5>
+            <h5 class="offcanvas-title" id="offcanvasExampleLabel">Каталог StayAliveShop</h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
         </div>
         <div class="offcanvas-body">
@@ -342,7 +342,7 @@ unset($_hItem);
                             <?php if ($_mcIdx === 0 && !empty($_knifeBrands)): ?>
                             <li>
                                 <div class="d-flex justify-content-between align-items-center vsecond-level">
-                                    Brands
+                                    Марки
                                     <svg width="16" height="16"><use xlink:href="#icon-arrow-down"></use></svg>
                                 </div>
                                 <ul class="vthird-level">
@@ -391,7 +391,7 @@ unset($_hItem);
         dropdown.innerHTML = '';
 
         if (!items.length) {
-            dropdown.innerHTML = '<div class="search-dropdown-empty">No results found</div>';
+            dropdown.innerHTML = '<div class="search-dropdown-empty">Няма намерени резултати</div>';
             dropdown.classList.add('is-open');
             return;
         }
@@ -414,9 +414,9 @@ unset($_hItem);
             // Right: name + optional badge
             let badgeHtml = '';
             if (r.type === 'story') {
-                badgeHtml = '<span class="search-dropdown-item__badge search-dropdown-item__badge--story">story</span>';
+                badgeHtml = '<span class="search-dropdown-item__badge search-dropdown-item__badge--story">статия</span>';
             } else if (r.type === 'page') {
-                badgeHtml = '<span class="search-dropdown-item__badge search-dropdown-item__badge--page">page</span>';
+                badgeHtml = '<span class="search-dropdown-item__badge search-dropdown-item__badge--page">страница</span>';
             }
 
             const scoreHtml = (r.score !== undefined && r.score !== null)

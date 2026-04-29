@@ -76,7 +76,4 @@ define('OG_IMAGE', 'https://stayaliveshop.eu/StayAlive.svg');
 define('OG_IMAGE_ALT', 'StayAliveShop logo');
 define('OG_DESCRIPTION', 'StayAliveShop is an online store for premium knives, survival gear, outdoor equipment and tactical tools, offering carefully selected products for camping, bushcraft, hunting and everyday carry.');
 
-
-
-
 ?>

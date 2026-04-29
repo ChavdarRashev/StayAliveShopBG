@@ -3946,6 +3946,21 @@ class Item
         return array_slice($results, 0, $limit);
     }
 
+    /**
+     * All active, non-deleted carousel slides for a language, ordered by sort_order.
+     */
+    public function getAllCarouselSlides_CC(string $lang): array
+    {
+        $stmt = $this->db_obj->prepare(
+            'SELECT id, lang, image, main_text, second_text, items_url, sort_order, is_active, created_at
+             FROM carousel_pictures
+             WHERE lang = ? AND del = 0 AND is_active = 1
+             ORDER BY sort_order ASC, id ASC'
+        );
+        $stmt->execute([$lang]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
 }
 
 ?>

@@ -76,7 +76,7 @@ if (isset($DBconnector) || isset($DBH)) {
 $categoryData_CC  = $item->getCategoryById_CC((int)$info_item['category']);
 $last_category    = (int)$info_item['category'];
 $navigation_parts = [];
-$navigation_parts[] = '<a href="/">Home</a>';
+$navigation_parts[] = '<a href="/">Начало</a>';
 
 $catName = '';
 $catSlug = '';
@@ -675,12 +675,12 @@ require_once __DIR__ . '/header.php';
                         if (!empty($info_item['brand_file']))
                         {
                             ?>
-                            by <span class="brand-logo ms-2"><img src="/brands/<?=$info_item['brand_id']?>/<?=$info_item['brand_file']?>" alt="<?=$info_item['brands']?> logo" /> </span>
+                            от <span class="brand-logo ms-2"><img src="/brands/<?=$info_item['brand_id']?>/<?=$info_item['brand_file']?>" alt="<?=$info_item['brands']?> logo" /> </span>
                             <?php
                         }
                         elseif (!empty($arr['brands'])){
 
-                            echo 'by <strong>' . htmlspecialchars($info_item['brands'] , ENT_QUOTES, 'UTF-8') . '</strong>';
+                            echo 'от <strong>' . htmlspecialchars($info_item['brands'] , ENT_QUOTES, 'UTF-8') . '</strong>';
                         }
                         ?>
                     </div>
@@ -726,7 +726,7 @@ require_once __DIR__ . '/header.php';
                         <div class="dropdown-menu dropdown-menu-end p-0 dropdown-share" aria-labelledby="shareDropdown" >
                             <!-- Header with close icon -->
                             <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
-                                <span class="fw-semibold">Share</span>
+                                <span class="fw-semibold">Сподели</span>
                                 <button type="button" class="btn btn-sm btn-link text-decoration-none p-0" aria-label="Close"
                                         onclick="bootstrap.Dropdown.getInstance(document.getElementById('shareDropdown'))?.hide()">
                                     <!-- Close (X) SVG -->
@@ -819,7 +819,7 @@ require_once __DIR__ . '/header.php';
                                     </svg>
                                   </span>
 
-                                <span class="label">Copy link</span>
+                                <span class="label">Копирай линк</span>
                             </button>
 
                         </div>
@@ -849,30 +849,30 @@ require_once __DIR__ . '/header.php';
                                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-check-lg" viewBox="0 0 16 16">
                                     <path d="M12.736 3.97a.733.733 0 0 1 1.047 0c.286.289.29.756.01 1.05L7.88 12.01a.733.733 0 0 1-1.065.02L3.217 8.384a.757.757 0 0 1 0-1.06.733.733 0 0 1 1.047 0l3.052 3.093 5.4-6.425z"/>
                                 </svg>
-                                In stock
+                                В наличност
                             </span>
                         <?php else: ?>
-                            <span class="text-danger">Out of stock.</span>
-                            <a href="/inquiry">Contact us</a> <!-- ToDo да се направи страница за запитване, когато дадена стока e out of stok -->
+                            <span class="text-danger">Не е в наличност.</span>
+                            <a href="/inquiry">Свържи се с нас</a> <!-- ToDo да се направи страница за запитване, когато дадена стока e out of stok -->
                         <?php endif; ?>
                     </div>
 
                     <?php if ((int)$info_item['ready'] === 1): ?>
                         <div class="mt-1 fs-md">
-                            <span class="text-danger  ms-4">limited quantity</span>
+                            <span class="text-danger  ms-4">ограничено количество</span>
                         </div>
                     <?php endif; ?>
 
                     <!-- Row 2: delivery info -->
                     <?php if ((int)$info_item['ready'] > 0): ?>
                     <div class="mb-4 mt-4">
-                        <div class="mb-2 fs-md">Fastest delivery <span class="fw-semibold">Thursday, 5 March</span>.</div>
+                        <div class="mb-2 fs-md">Най-бърза доставка <span class="fw-semibold">четвъртък, 5 март</span>.</div>
                         <div class="fs-md">
                             <span class="a-text-bold"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-geo-alt" viewBox="0 0 16 16">
                               <path d="M12.166 8.94c-.524 1.062-1.234 2.12-1.96 3.07A32 32 0 0 1 8 14.58a32 32 0 0 1-2.206-2.57c-.726-.95-1.436-2.008-1.96-3.07C3.304 7.867 3 6.862 3 6a5 5 0 0 1 10 0c0 .862-.305 1.867-.834 2.94M8 16s6-5.686 6-10A6 6 0 0 0 2 6c0 4.314 6 10 6 10"/>
                               <path d="M8 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4m0 1a3 3 0 1 0 0-6 3 3 0 0 0 0 6"/>
                             </svg></span>
-                            <a href="#" class="text-decoration-none">Deliver to Nikola Petkov 6, Smolyan 4701</a> <!-- ToDo да се направи модален прозорец, за смяна на адреса -->
+                            <a href="#" class="text-decoration-none">Доставка до Никола Петков 6, Смолян 4701</a> <!-- ToDo да се направи модален прозорец, за смяна на адреса -->
                         </div>
                     </div>
 
@@ -884,7 +884,7 @@ require_once __DIR__ . '/header.php';
 
                             <!-- Visible display field -->
                             <div id="qty-display"  class="quantity_box fs-md">
-                                <span>Quantity:</span>
+                                <span>Количество:</span>
                                 <span id="qty-val"> 1</span>
                             </div>
 
@@ -893,7 +893,7 @@ require_once __DIR__ . '/header.php';
                             </svg>
 
                             <!-- Real select, invisible but clickable on top -->
-                            <select id="qty" name="quantity" class="hide_quantity_select" aria-label="Select quantity">
+                            <select id="qty" name="quantity" class="hide_quantity_select" aria-label="Избери количество">
                                 <option value="1" selected>1</option>
                                 <option value="2">2</option>
                                 <option value="3">3</option>
@@ -913,11 +913,11 @@ require_once __DIR__ . '/header.php';
 
                     <!-- Primary CTA -->
                     <div class="d-grid gap-2 my-4">  <!-- ToDo да се направи закупуването на стока -->
-                        <button class="btn btn-warning rounded-pill text-nowrap item-button" title="Add to basket">
-                            Add to basket
+                        <button class="btn btn-warning rounded-pill text-nowrap item-button" title="Добави в количката">
+                            Добави в количката
                         </button>
-                        <button class="mt-3 btn btn-warning1  rounded-pill text-nowrap  item-button" title="Buy Now">
-                           Buy Now
+                        <button class="mt-3 btn btn-warning1  rounded-pill text-nowrap  item-button" title="Купи сега">
+                           Купи сега
                         </button>
 
                     </div>
@@ -925,7 +925,7 @@ require_once __DIR__ . '/header.php';
                     <!-- Row 5: wishlist -->
                     <div class="fs-md mb-5 mt-4">
                         <a href="#" class="text-decoration-none">
-                            <span class="me-1">♡</span> Add to wishlist  <!-- ToDo да се направи wishlist -->
+                            <span class="me-1">♡</span> Добави в любими  <!-- ToDo да се направи wishlist -->
                         </a>
                     </div>
 
@@ -935,46 +935,46 @@ require_once __DIR__ . '/header.php';
 
 
                         <div class="info-block mb-3">
-                            <div class="info-title">Payments</div>
+                            <div class="info-title">Плащания</div>
                             <div class="tooltip-box">
-                                <span class="tip">Secure payments</span>
+                                <span class="tip">Сигурни плащания</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                    We offer a variety of secure payment options, including credit/debit cards, PayPal, and Apple Pay. All transactions are encrypted to ensure your financial information is protected.
+                                    Предлагаме разнообразни сигурни методи на плащане, включително кредитни/дебитни карти, PayPal и Apple Pay. Всички транзакции са криптирани за защита на финансовата ви информация.
                                 </span>
                             </div>
                         </div>
 
                         <div class="info-block mb-3">
-                            <div class="info-title">Gift options</div>
+                            <div class="info-title">Подаръчни опции</div>
                             <div class="tooltip-box">
-                                <span class="tip">Available at checkout</span>
+                                <span class="tip">Налично при плащане</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                  At checkout, you can add a custom message, a gift receipt for easy returns and have the item gift-wrapped
+                                    При плащане можете да добавите персонално послание, подаръчна касова бележка за лесно връщане и да поискате опаковане като подарък.
                                 </span>
                             </div>
                         </div>
 
 
                         <div class="info-block mb-3">
-                            <div class="info-title">Returns</div> <!-- ToDo да се напишат и съгласуват Payments, Gift options, Returns, Legal warranty -->
+                            <div class="info-title">Връщания</div> <!-- ToDo да се напишат и съгласуват Payments, Gift options, Returns, Legal warranty -->
                             <div class="tooltip-box">
-                                <span class="tip">Returnable within 30 days of receipt</span>
+                                <span class="tip">Може да се върне в рамките на 30 дни</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                    We want you to shop with confidence. If you’re not completely satisfied with your purchase, you may return the item within 30 days of receiving your order. To be eligible for a return, the product must be unused, in its original condition, and in the original packaging. Once we receive and inspect the returned item, we will process your refund or exchange in accordance with our <a href="#">return policy</a>.
+                                    Искаме да пазарувате с увереност. Ако не сте напълно доволни от покупката си, можете да върнете продукта в рамките на 30 дни от получаването. Продуктът трябва да е неизползван, в оригиналното си състояние и опаковка. След получаване и проверка ще обработим връщането съгласно нашата <a href="#">политика за връщане</a>.
                                 </span>
                             </div>
                         </div>
 
                         <div class="info-block mb-3">
-                            <div class="info-title">Legal warranty</div>
+                            <div class="info-title">Законова гаранция</div>
                             <div class="tooltip-box">
-                                <span class="tip">Available</span>
+                                <span class="tip">Налично</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                    This product has a full EU legal warranty of 24 months according to EU consumer law. <a href="#">More ...</a>
+                                    Този продукт има пълна законова гаранция на ЕС от 24 месеца съгласно европейското потребителско законодателство. <a href="#">Повече ...</a>
                                 </span>
                             </div>
                         </div>
@@ -989,12 +989,12 @@ require_once __DIR__ . '/header.php';
         <div class="row g-4 mt-4">
             <!-- COL 1: Customer reviews (graphics/elements) -->
             <div class="col-12 col-lg-5">
-                <h2 class="h4 mb-3">Customer reviews</h2>
+                <h2 class="h4 mb-3">Ревюта от клиенти</h2>
 
                 <!-- Example "graphics" blocks -->
                 <div class="border rounded p-3">
                     <div class="d-flex align-items-center justify-content-between mb-2">
-                        <div class="fw-semibold">Overall</div>
+                        <div class="fw-semibold">Общо</div>
                         <div class="text-muted small">4.0 / 5</div>
                     </div>
 
@@ -1044,7 +1044,7 @@ require_once __DIR__ . '/header.php';
             <!-- COL 2: Top reviews + two columns with review text -->
             <div class="col-12 col-lg-7">
                 <div class="mb-3">
-                    <h2 class="h4 mb-0">Top reviews</h2>
+                    <h2 class="h4 mb-0">Топ ревюта</h2>
                     <div class="text-muted small">Най-полезните мнения от клиенти</div>
                 </div>
 
@@ -1094,7 +1094,7 @@ require_once __DIR__ . '/header.php';
 
         <div class="row g-3 mt-4">
             <div class="col-12">
-                <h2 class="h4 mb-3">Related items</h2>
+                <h2 class="h4 mb-3">Свързани продукти</h2>
             </div>
 
             <?php if (!empty($relatedItems)): ?>
@@ -1126,7 +1126,7 @@ require_once __DIR__ . '/header.php';
 
             <?php else: ?>
                 <div class="col-12">
-                    <p class="text-muted">No related items found.</p>
+                    <p class="text-muted">Няма намерени свързани продукти.</p>
                 </div>
             <?php endif; ?>
 
@@ -1138,10 +1138,10 @@ require_once __DIR__ . '/header.php';
                  alt="<?= htmlspecialchars($info_item['brands']) ?> logo"
                  style="max-height: 100px; width: auto;">    <?php //ToDo да се направи система за управлението на брандовете , за всеки бранд освен лого да се сложи и някакъв текст. ?>
             <p class="mb-0">
-                <?= htmlspecialchars($info_item['brands']) ?> is a trusted brand we stand behind.
-                Find their full range of quality products here in StayAliveShop.
+                <?= htmlspecialchars($info_item['brands']) ?> е доверена марка, зад която стоим.
+                Намерете пълната им гама от качествени продукти тук в StayAliveShop.
                 <a href="/brand/<?= $info_item['brand_id'] ?>" class="text-decoration-none fw-semibold">
-                    See all <?= htmlspecialchars($info_item['brands']) ?> items &rarr;
+                    Вижте всички продукти на <?= htmlspecialchars($info_item['brands']) ?> &rarr;
                 </a>
             </p>
         </div>
@@ -1151,13 +1151,13 @@ require_once __DIR__ . '/header.php';
         <?php if (!empty($brandItems)): ?>
                     <div class="row g-3 mt-4">
                         <div class="col-12 ">
-                            <h2 class="h4 mb-3">Latest from <?= htmlspecialchars($info_item['brands']) ?></h2>
+                            <h2 class="h4 mb-3">Последни от <?= htmlspecialchars($info_item['brands']) ?></h2>
                         </div>
 
                         <?php foreach ($brandItems as $related): ?>
                             <div class="col-6 col-md-4 col-xl-2">
                                 <div class="card h-100">
-                                    <a href="/<?= htmlspecialchars($related['url']) ?>">
+                                    <a href="/<?= htmlspecialchars(rawurlencode(strtolower($related['category_name'])) . '/' . $related['url'], ENT_QUOTES, 'UTF-8') ?>">
                                         <?php if (!empty($related['pic'])): ?>
                                             <img src="/items_pic/<?= $related['id'] ?>/<?= htmlspecialchars($related['pic']) ?>"
                                                  class="card-img-top"

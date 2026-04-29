@@ -28,8 +28,8 @@ require_once __DIR__ . '/header.php';
         <!-- Breadcrumb -->
         <nav aria-label="breadcrumb" class="mb-3">
             <ol class="breadcrumb fs-md">
-                <li class="breadcrumb-item"><a href="/">Home</a></li>
-                <li class="breadcrumb-item"><a href="/stories">Stories</a></li>
+                <li class="breadcrumb-item"><a href="/">Начало</a></li>
+                <li class="breadcrumb-item"><a href="/stories">Статии</a></li>
                 <li class="breadcrumb-item active" aria-current="page">
                     <?= htmlspecialchars($storyData['title'], ENT_QUOTES, 'UTF-8') ?>
                 </li>
@@ -59,7 +59,7 @@ require_once __DIR__ . '/header.php';
                 </div>
 
                 <div class="mt-4">
-                    <a href="/stories" class="btn custom-readmore mt-2">&larr; Back to Stories</a>
+                    <a href="/stories" class="btn custom-readmore mt-2">&larr; Назад към статиите</a>
                 </div>
 
             </div>

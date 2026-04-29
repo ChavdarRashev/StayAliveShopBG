@@ -24,7 +24,7 @@ include __DIR__ . '/header.php';
     <!-- Breadcrumb -->
     <nav aria-label="breadcrumb" class="mb-3">
         <ol class="breadcrumb fs-md">
-            <li class="breadcrumb-item"><a href="/">Home</a></li>
+            <li class="breadcrumb-item"><a href="/">Начало</a></li>
             <li class="breadcrumb-item active" aria-current="page">
                 <?= htmlspecialchars($pageData['title'], ENT_QUOTES, 'UTF-8') ?>
             </li>

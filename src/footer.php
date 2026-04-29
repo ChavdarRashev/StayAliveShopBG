@@ -29,39 +29,39 @@
         <div class="row border-secondary pt-3">
 
             <div class="col-md-4 mb-3 mb-md-0">
-                <p class="fw-bold mb-2">CUSTOMER SERVICE</p>
+                <p class="fw-bold mb-2">ОБСЛУЖВАНЕ НА КЛИЕНТИ</p>
                 <ul class="list-unstyled">
-                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>" class="text-decoration-none">How to Buy / Return</a></li>
-                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>" class="text-decoration-none">Shipping</a></li>
-                    <li class="pt-1"><a href="/<?= SITE_LANG === 'en' ? 'legal-information' : 'pravna-informatsiya' ?>" class="text-decoration-none">Terms & Conditions</a></li>
+                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>" class="text-decoration-none">Как да купя / Връщане</a></li>
+                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>" class="text-decoration-none">Доставка</a></li>
+                    <li class="pt-1"><a href="/<?= SITE_LANG === 'en' ? 'legal-information' : 'pravna-informatsiya' ?>" class="text-decoration-none">Условия и правила</a></li>
                 </ul>
-                <p class="fw-bold mb-2 mt-4">UPDATES & INSIGHTS</p>
+                <p class="fw-bold mb-2 mt-4">НОВИНИ И СТАТИИ</p>
                 <ul class="list-unstyled">
-                    <li class="py-1"><a href="news.php" class="text-decoration-none">News</a></li>
-                    <li class="pt-1"><a href="story_all.php" class="text-decoration-none">Articles</a></li>
-                    <li class="pt-1"><a href="/newarrivals" class="text-decoration-none">New Arrivals</a></li>
+                    <li class="py-1"><a href="news.php" class="text-decoration-none">Новини</a></li>
+                    <li class="pt-1"><a href="story_all.php" class="text-decoration-none">Статии</a></li>
+                    <li class="pt-1"><a href="/newarrivals" class="text-decoration-none">Нови продукти</a></li>
                 </ul>
             </div>
             <div class="col-md-4 mb-3 mb-md-0">
-                <p class="fw-bold mb-2">ABOUT US</p>
+                <p class="fw-bold mb-2">ЗА НАС</p>
                 <ul class="list-unstyled">
-                    <li class="pb-1"><a href="/<?= SITE_LANG === 'en' ? 'about-us' : 'za-nas' ?>" class="text-decoration-none">About Us</a></li>
-                    <li class="pb-1"><a href="licenses.php" class="text-decoration-none">Licenses</a></li>
+                    <li class="pb-1"><a href="/<?= SITE_LANG === 'en' ? 'about-us' : 'za-nas' ?>" class="text-decoration-none">За нас</a></li>
+                    <li class="pb-1"><a href="licenses.php" class="text-decoration-none">Лицензи</a></li>
                 </ul>
-                <p class="fw-bold mb-2 mt-4">CONTACT US</p>
-                <div>KADKO LTD, 9000 Varna, Bulgaria, 4 "Bitolya" street</div>
-                <p class="fw-bold mb-2 mt-4">TELEPHONE SUPPORT</p>
+                <p class="fw-bold mb-2 mt-4">КОНТАКТИ</p>
+                <div>КАДКО ООД, 9000 Варна, България, ул. "Битоля" 4</div>
+                <p class="fw-bold mb-2 mt-4">ТЕЛЕФОННА ПОДДРЪЖКА</p>
                 <div><a href="tel:+359878205033" class="text-decoration-none">+359 878 205 033</a></div>
-                <div class="mt-1">Mon - Fri: 09:00 - 17:30</div>
-                <div class="mt-1">UTC/GMT +3 hours</div>
+                <div class="mt-1">Пон - Пет: 09:00 - 17:30</div>
+                <div class="mt-1">UTC/GMT +3 часа</div>
             </div>
             <div class="col-md-4 text-md-end">
                 <ul class="list-unstyled">
-                    <p class="fw-bold mb-2">YОUR RIGHTS & SAFETY </p>
-                    <li class="pb-1"><a href="/<?= SITE_LANG === 'en' ? 'terms-of-use' : 'usloviya-za-polzvane-na-sayta' ?>" class="text-decoration-none">Site Usage Terms</a></li>
-                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'privacy-policy' : 'politika-za-konfidentsialnost' ?>" class="text-decoration-none">Privacy Policy</a></li>
-                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'gdpr-policy' : 'politika-za-zashtita-na-lichni-danni' ?>" class="text-decoration-none">Personal Data Protection</a></li>
-                    <li class="pt-1"><a href="/<?= SITE_LANG === 'en' ? 'safety-guidelines' : 'opastnosti-svarzani-s-obichaynata-upotreba' ?>" class="text-decoration-none">Dangers from Common Use</a></li>
+                    <p class="fw-bold mb-2">ВАШИТЕ ПРАВА И БЕЗОПАСНОСТ</p>
+                    <li class="pb-1"><a href="/<?= SITE_LANG === 'en' ? 'terms-of-use' : 'usloviya-za-polzvane-na-sayta' ?>" class="text-decoration-none">Условия за ползване</a></li>
+                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'privacy-policy' : 'politika-za-konfidentsialnost' ?>" class="text-decoration-none">Политика за поверителност</a></li>
+                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'gdpr-policy' : 'politika-za-zashtita-na-lichni-danni' ?>" class="text-decoration-none">Защита на личните данни</a></li>
+                    <li class="pt-1"><a href="/<?= SITE_LANG === 'en' ? 'safety-guidelines' : 'opastnosti-svarzani-s-obichaynata-upotreba' ?>" class="text-decoration-none">Опасности при употреба</a></li>
                 </ul>
             </div>
 

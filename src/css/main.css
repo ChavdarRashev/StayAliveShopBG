@@ -780,6 +780,9 @@ a:hover {
     width: 100%;
 }
 
+.item-button {
+    font-size: 0.8125rem !important;
+}
 @media (max-width: 500px) {
     .item-button {
         transform: scale(0.72); /* 75% of original size => 25% smaller */
@@ -842,6 +845,7 @@ a:hover {
         font-size: 0.875rem;
     }
 }
+
 
 
 .preorder{

@@ -99,7 +99,7 @@ if ($showFilterPanel) {
         $brandMap = array_column($panelBrands, 'name', 'id');
         foreach ($mfBrands as $bid) {
             if (isset($brandMap[$bid])) {
-                $activeChips[] = 'Brand: ' . $brandMap[$bid];
+                $activeChips[] = 'Марка: ' . $brandMap[$bid];
             }
         }
         $steelMap  = array_column($panelSteels, 'name', 'id');
@@ -112,7 +112,7 @@ if ($showFilterPanel) {
         if ($mfPriceMin !== null || $mfPriceMax !== null) {
             $lo = $mfPriceMin !== null ? '€' . (int)$mfPriceMin : '?';
             $hi = $mfPriceMax !== null ? '€' . (int)$mfPriceMax : '?';
-            $activeChips[] = 'Price: ' . $lo . ' — ' . $hi;
+            $activeChips[] = 'Цена: ' . $lo . ' — ' . $hi;
         }
     }
 }
@@ -125,7 +125,7 @@ if ($filterContext === null) {
 } elseif ($filterContext['mode'] === 'brand') {
     $filterLabel     = htmlspecialchars($filterContext['brand']['name'], ENT_QUOTES, 'UTF-8');
     $pageTitle       = htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') . ' — ' . $filterLabel;
-    $breadcrumbExtra = 'Brand / ' . $filterLabel;
+    $breadcrumbExtra = 'Марка / ' . $filterLabel;
 } else {
     $filterLabel     = htmlspecialchars($filterContext['value']['name'], ENT_QUOTES, 'UTF-8');
     $groupLabel      = htmlspecialchars($filterContext['group']['name'], ENT_QUOTES, 'UTF-8');
@@ -187,7 +187,7 @@ require_once __DIR__ . '/header.php';
         <!-- Breadcrumb -->
         <nav aria-label="breadcrumb" class="mb-3">
             <ol class="breadcrumb fs-md">
-                <li class="breadcrumb-item"><a href="/">Home</a></li>
+                <li class="breadcrumb-item"><a href="/">Начало</a></li>
                 <?php if ($filterContext !== null): ?>
                     <li class="breadcrumb-item">
                         <a href="/<?= $catSlug ?>"><?= htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') ?></a>
@@ -207,9 +207,9 @@ require_once __DIR__ . '/header.php';
         <div class="filter-bar mb-2">
             <?php if ($totalItems > 0): ?>
                 <p class="filter-bar-count mb-0">
-                    <?= $totalItems ?> products
+                    <?= $totalItems ?> продукта
                     <?php if ($totalPages > 1): ?>
-                        — page <?= $page ?> of <?= $totalPages ?>
+                        — страница <?= $page ?> от <?= $totalPages ?>
                     <?php endif; ?>
                 </p>
             <?php else: ?>
@@ -228,7 +228,7 @@ require_once __DIR__ . '/header.php';
                          fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
                         <path d="M6 10.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/>
                     </svg>
-                    <span id="filterToggleLabel"><?= $isMultiFilter ? 'Hide filters' : 'Show filters' ?></span>
+                    <span id="filterToggleLabel"><?= $isMultiFilter ? 'Скрий филтрите' : 'Покажи филтрите' ?></span>
                     <?php if ($isMultiFilter && !empty($activeChips)): ?>
                         <span class="badge bg-warning text-dark ms-1"><?= count($activeChips) ?></span>
                     <?php endif; ?>
@@ -250,7 +250,7 @@ require_once __DIR__ . '/header.php';
                     </div>
                     <a href="<?= htmlspecialchars($baseUrl, ENT_QUOTES, 'UTF-8') ?>"
                        class="btn btn-sm btn-outline-danger ms-1">
-                        &times; Remove Filters
+                        &times; Премахни филтрите
                     </a>
                 </div>
             <?php endif; ?>
@@ -266,7 +266,7 @@ require_once __DIR__ . '/header.php';
 
                             <!-- Column 1: Brand -->
                             <div class="col-12 col-md-4 filter-col-brand">
-                                <div class="filter-col-title">Brand</div>
+                                <div class="filter-col-title">Марка</div>
                                 <?php foreach ($panelBrands as $br): ?>
                                     <label class="filter-check-label">
                                         <input type="checkbox"
@@ -283,7 +283,7 @@ require_once __DIR__ . '/header.php';
                                 <div class="filter-col-title">
                                     <?= $steelGroup
                                         ? htmlspecialchars($steelGroup['name'], ENT_QUOTES, 'UTF-8')
-                                        : 'Blade Steel' ?>
+                                        : 'Стомана на острието' ?>
                                 </div>
                                 <?php if (!empty($panelSteels)): ?>
                                     <?php foreach ($panelSteels as $st): ?>
@@ -296,13 +296,13 @@ require_once __DIR__ . '/header.php';
                                         </label>
                                     <?php endforeach; ?>
                                 <?php else: ?>
-                                    <p class="text-muted fs-xs mb-0">No steel filters available.</p>
+                                    <p class="text-muted fs-xs mb-0">Няма налични стоманени филтри.</p>
                                 <?php endif; ?>
                             </div>
 
                             <!-- Column 3: Price dual-range slider -->
                             <div class="col-12 col-md-4 filter-col-price">
-                                <div class="filter-col-title">Price</div>
+                                <div class="filter-col-title">Цена</div>
                                 <div class="price-range-display">
                                     €&thinsp;<span id="priceMinDisplay"><?= $sliderCurMin ?></span>
                                     &nbsp;—&nbsp;
@@ -336,8 +336,8 @@ require_once __DIR__ . '/header.php';
 
                     <!-- Action buttons -->
                     <div class="filter-actions">
-                        <button type="submit" class="btn btn-warning btn-sm">Apply Filters</button>
-                        <a href="<?= htmlspecialchars($baseUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-secondary btn-sm">Remove Filters</a>
+                        <button type="submit" class="btn btn-warning btn-sm">Приложи филтрите</button>
+                        <a href="<?= htmlspecialchars($baseUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-secondary btn-sm">Премахни филтрите</a>
                     </div>
 
                 </form>
@@ -346,7 +346,7 @@ require_once __DIR__ . '/header.php';
         <?php endif; // showFilterPanel ?>
 
         <?php if (empty($items)): ?>
-            <p class="mt-4">No products found.</p>
+            <p class="mt-4">Няма намерени продукти.</p>
         <?php else: ?>
 
             <!-- Items grid -->
@@ -376,11 +376,11 @@ require_once __DIR__ . '/header.php';
                                 </a>
                                 <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
                                     <div class="mb-auto">
-                                        <div class="mb-2">by <span class="company-name-link"><?= $ciBrand ?></span></div>
+                                        <div class="mb-2">от <span class="company-name-link"><?= $ciBrand ?></span></div>
                                         <?php if ($ci['ready'] > 0): ?>
-                                            <div class="text-success mb-1">In Stock</div>
+                                            <div class="text-success mb-1">В наличност</div>
                                         <?php else: ?>
-                                            <div class="text-danger mb-1">Not Available</div>
+                                            <div class="text-danger mb-1">Не е налично</div>
                                         <?php endif; ?>
                                         <div class="price-main-page rounded-1 px-2 py-1 d-inline-block mb-4">
                                             € <?= $ciPrice ?>
@@ -389,8 +389,8 @@ require_once __DIR__ . '/header.php';
                                     <div>
                                         <?php if ($ci['ready'] > 0): ?>
                                             <button class="btn btn-warning rounded-pill text-nowrap item-button"
-                                                    title="Add to basket">
-                                                Add to basket
+                                                    title="Добави в количката">
+                                                Добави в количката
                                             </button>
                                         <?php endif; ?>
                                     </div>
@@ -420,7 +420,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page > 1 ? htmlspecialchars($pgHref($page - 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Previous">&laquo; Previous</a>
+                               aria-label="Previous">&laquo; Предишна</a>
                         </li>
 
                         <?php if ($rangeStart > 1): ?>
@@ -457,7 +457,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page < $totalPages ? htmlspecialchars($pgHref($page + 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Next">Next &raquo;</a>
+                               aria-label="Next">Следваща &raquo;</a>
                         </li>
 
                     </ul>
@@ -480,10 +480,10 @@ $include_footer_js = <<<'JS'
     var label = document.getElementById('filterToggleLabel');
     if (!panel || !label) return;
     panel.addEventListener('show.bs.collapse', function () {
-        label.textContent = 'Hide filters';
+        label.textContent = 'Скрий филтрите';
     });
     panel.addEventListener('hide.bs.collapse', function () {
-        label.textContent = 'Show filters';
+        label.textContent = 'Покажи филтрите';
     });
 })();
 

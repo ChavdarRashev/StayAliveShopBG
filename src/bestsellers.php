@@ -10,7 +10,7 @@ $items      = $item->getAllBestsellersItems_CC(ITEMS_PER_PAGE, $offset);
 $totalPages = (int)ceil($totalItems / ITEMS_PER_PAGE);
 $page       = min($page, max(1, $totalPages));
 
-$pageTitle      = 'Best Sellers';
+$pageTitle      = 'Най-продавани';
 $og_title       = $pageTitle . ' — StayAliveShop';
 $og_type        = 'website';
 $og_url         = 'https://' . $_SERVER['HTTP_HOST'] . '/bestsellers';
@@ -31,7 +31,7 @@ require_once __DIR__ . '/header.php';
         <!-- Breadcrumb -->
         <nav aria-label="breadcrumb" class="mb-3">
             <ol class="breadcrumb fs-md">
-                <li class="breadcrumb-item"><a href="/">Home</a></li>
+                <li class="breadcrumb-item"><a href="/">Начало</a></li>
                 <li class="breadcrumb-item active" aria-current="page"><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></li>
             </ol>
         </nav>
@@ -41,9 +41,9 @@ require_once __DIR__ . '/header.php';
         <div class="filter-bar mb-2">
             <?php if ($totalItems > 0): ?>
                 <p class="filter-bar-count mb-0">
-                    <?= $totalItems ?> products
+                    <?= $totalItems ?> продукта
                     <?php if ($totalPages > 1): ?>
-                        — page <?= $page ?> of <?= $totalPages ?>
+                        — страница <?= $page ?> от <?= $totalPages ?>
                     <?php endif; ?>
                 </p>
             <?php else: ?>
@@ -52,7 +52,7 @@ require_once __DIR__ . '/header.php';
         </div>
 
         <?php if (empty($items)): ?>
-            <p class="mt-4">No products found.</p>
+            <p class="mt-4">Няма намерени продукти.</p>
         <?php else: ?>
 
             <div class="row g-4">
@@ -81,11 +81,11 @@ require_once __DIR__ . '/header.php';
                                 </a>
                                 <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
                                     <div class="mb-auto">
-                                        <div class="mb-2">by <span class="company-name-link"><?= $ciBrand ?></span></div>
+                                        <div class="mb-2">от <span class="company-name-link"><?= $ciBrand ?></span></div>
                                         <?php if ($ci['ready'] > 0): ?>
-                                            <div class="text-success mb-1">In Stock</div>
+                                            <div class="text-success mb-1">В наличност</div>
                                         <?php else: ?>
-                                            <div class="text-danger mb-1">Not Available</div>
+                                            <div class="text-danger mb-1">Не е налично</div>
                                         <?php endif; ?>
                                         <div class="price-main-page rounded-1 px-2 py-1 d-inline-block mb-4">
                                             € <?= $ciPrice ?>
@@ -94,8 +94,8 @@ require_once __DIR__ . '/header.php';
                                     <div>
                                         <?php if ($ci['ready'] > 0): ?>
                                             <button class="btn btn-warning rounded-pill text-nowrap item-button"
-                                                    title="Add to basket">
-                                                Add to basket
+                                                    title="Добави в количката">
+                                                Добави в количката
                                             </button>
                                         <?php endif; ?>
                                     </div>
@@ -124,7 +124,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page > 1 ? htmlspecialchars($pgHref($page - 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Previous">&laquo; Previous</a>
+                               aria-label="Previous">&laquo; Предишна</a>
                         </li>
 
                         <?php if ($rangeStart > 1): ?>
@@ -158,7 +158,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page < $totalPages ? htmlspecialchars($pgHref($page + 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Next">Next &raquo;</a>
+                               aria-label="Next">Следваща &raquo;</a>
                         </li>
 
                     </ul>

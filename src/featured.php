@@ -9,13 +9,15 @@ $totalItems = $item->countAllFeaturedItems_CC();
 $items      = $item->getAllFeaturedItems_CC(ITEMS_PER_PAGE, $offset);
 $totalPages = (int)ceil($totalItems / ITEMS_PER_PAGE);
 $page       = min($page, max(1, $totalPages));
+// Items without variants get a working "Add to basket"; the others open their page.
+$simpleVariants = $item->getSimpleVariantIds_CC(array_column($items, 'id'));
 
-$pageTitle      = 'Featured Products';
+$pageTitle      = 'Препоръчани продукти';
 $og_title       = $pageTitle . ' — StayAliveShop';
 $og_type        = 'website';
 $og_url         = 'https://' . $_SERVER['HTTP_HOST'] . '/featured';
-$og_img         = 'https://stayaliveshop.eu/img/logo.png';
-$og_description = 'Browse our hand-picked featured products at StayAliveShop — knives, axes, survival gear and more.';
+$og_img         = OG_IMAGE;
+$og_description = 'Подбрани препоръчани продукти в StayAliveShop — ножове, брадви, оборудване за оцеляване и още.';
 
 // Closure: build a pagination href for page $p
 $pgHref = static function (int $p): string {
@@ -32,7 +34,7 @@ require_once __DIR__ . '/header.php';
         <!-- Breadcrumb -->
         <nav aria-label="breadcrumb" class="mb-3">
             <ol class="breadcrumb fs-md">
-                <li class="breadcrumb-item"><a href="/">Home</a></li>
+                <li class="breadcrumb-item"><a href="/">Начало</a></li>
                 <li class="breadcrumb-item active" aria-current="page"><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></li>
             </ol>
         </nav>
@@ -43,9 +45,9 @@ require_once __DIR__ . '/header.php';
         <div class="filter-bar mb-2">
             <?php if ($totalItems > 0): ?>
                 <p class="filter-bar-count mb-0">
-                    <?= $totalItems ?> products
+                    <?= $totalItems ?> продукта
                     <?php if ($totalPages > 1): ?>
-                        — page <?= $page ?> of <?= $totalPages ?>
+                        — страница <?= $page ?> от <?= $totalPages ?>
                     <?php endif; ?>
                 </p>
             <?php else: ?>
@@ -54,7 +56,7 @@ require_once __DIR__ . '/header.php';
         </div>
 
         <?php if (empty($items)): ?>
-            <p class="mt-4">No featured products found.</p>
+            <p class="mt-4">Няма намерени препоръчани продукти.</p>
         <?php else: ?>
 
             <!-- Items grid -->
@@ -84,25 +86,24 @@ require_once __DIR__ . '/header.php';
                                 </a>
                                 <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
                                     <div class="mb-auto">
-                                        <div class="mb-2">by <span class="company-name-link"><?= $ciBrand ?></span></div>
-                                        <?php if ($ci['ready'] > 0): ?>
-                                            <div class="text-success mb-1">In Stock</div>
+                                        <div class="mb-2">от <span class="company-name-link"><?= $ciBrand ?></span></div>
+                                        <?php if ($ci['preorder_date'] !== null): ?>
+                                            <div class="text-success mb-1">Предварителна поръчка &middot; <?= (new DateTimeImmutable($ci['preorder_date']))->format('d.m.Y') ?></div>
+                                            <?php elseif ($ci['ready'] > 0): ?>
+                                            <div class="text-success mb-1">В наличност</div>
                                         <?php else: ?>
-                                            <div class="text-danger mb-1">Not Available</div>
+                                            <div class="text-danger mb-1">Не е налично</div>
                                         <?php endif; ?>
                                         <div class="price-main-page rounded-1 px-2 py-1 d-inline-block mb-4">
                                             € <?= $ciPrice ?>
                                         </div>
                                     </div>
-                                    <div>
-                                        <?php if ($ci['ready'] > 0): ?>
-                                            <button class="btn btn-warning rounded-pill text-nowrap item-button"
-                                                    title="Add to basket">
-                                                Add to basket
-                                            </button>
-                                        <?php endif; ?>
-                                    </div>
                                 </div>
+                            </div>
+                            <div class="card-basket-wrap">
+                                <?php if ($ci['ready'] > 0 || $ci['preorder_date'] !== null): ?>
+                                    <?php $basketPreorder = $ci['preorder_date'] !== null; $basketItemId = (int) $ci['id']; $basketUrl = $ciUrl; include __DIR__ . '/incl-add-to-basket.php'; ?>
+                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
@@ -128,7 +129,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page > 1 ? htmlspecialchars($pgHref($page - 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Previous">&laquo; Previous</a>
+                               aria-label="Предишна">&laquo; Предишна</a>
                         </li>
 
                         <?php if ($rangeStart > 1): ?>
@@ -162,7 +163,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page < $totalPages ? htmlspecialchars($pgHref($page + 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Next">Next &raquo;</a>
+                               aria-label="Следваща">Следваща &raquo;</a>
                         </li>
 
                     </ul>

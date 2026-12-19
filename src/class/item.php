@@ -24,11 +24,172 @@ class Item
       ];
   }
 
+  /**
+   * The pre-order date if it is today or later, otherwise null. This is the ONLY rule for
+   * "the item is on pre-order" (stock is not looked at: the date is cleared in the WMS when
+   * the goods arrive). New SQL must use the same rule: preorder_date >= CURDATE().
+   */
+  public static function activePreorderDate_CC(?string $date): ?string
+  {
+      return $date !== null && $date !== '' && $date >= date('Y-m-d') ? $date : null;
+  }
+
+  /** True if the product exists and is visible on this site. */
+  public function isItemVisible_CC(int $itemId): bool
+  {
+        $sql = $this->db_obj->prepare(
+            'SELECT 1
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = ?
+             WHERE im.id = ? AND im.unvisible = 0 AND it.is_active = 1'
+        );
+        $sql->execute([defined('SITE_LANG') ? SITE_LANG : 'en', $itemId]);
+
+        return $sql->fetchColumn() !== false;
+  }
+
+  /**
+   * Basic data of the given products for the wishlist page, keyed by product id.
+   *
+   * @param int[] $ids
+   * @return array<int, array{name: string, url: string, pic: string, available: bool}>
+   */
+  public function getItemsByIds_CC(array $ids): array
+  {
+        if ($ids === []) {
+            return [];
+        }
+
+        $slug  = self::langCols_CC()['slug'];
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $sql   = $this->db_obj->prepare(
+            "SELECT im.id, it.name, it.url, im.unvisible, it.is_active, m.{$slug} AS cat_slug, f.file_name
+             FROM items_main AS im
+             INNER JOIN item_translations AS it ON it.item_id = im.id AND it.lang = ?
+             LEFT JOIN menu AS m  ON m.id = im.category
+             LEFT JOIN files AS f ON f.id_items = im.id AND f.application = 'miniPic'
+             WHERE im.id IN ({$marks})"
+        );
+        $sql->execute(array_merge([defined('SITE_LANG') ? SITE_LANG : 'en'], array_values($ids)));
+
+        $result = [];
+        foreach ($sql->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id = (int) $row['id'];
+            $result[$id] = [
+                'name'      => (string) $row['name'],
+                'url'       => '/' . $row['cat_slug'] . '/' . $row['url'],
+                'pic'       => $row['file_name'] ? "/items_pic/{$id}/" . rawurlencode($row['file_name']) : '',
+                'available' => (int) $row['unvisible'] === 0 && (int) $row['is_active'] === 1,
+            ];
+        }
+
+        return $result;
+  }
+
+  /**
+   * Current data of buyable variants for the cart, keyed by variant id.
+   *
+   * A variant that is hidden, is a model heading, or belongs to an invisible or inactive
+   * item is NOT in the result. For Cart_CC::refresh_CC() that means "no longer sold".
+   * The price is a decimal string with two decimals, never a float.
+   *
+   * @param int[] $variantIds
+   * @return array<int, array{item_id: int, name: string, model: string, size: ?string, code: string,
+   *                          price: string, in_stock: int, preorder_date: ?string, pic: string, url: string}>
+   */
+  public function getCartVariants_CC(array $variantIds): array
+  {
+        $variantIds = array_values(array_unique(array_filter(array_map('intval', $variantIds), static fn (int $id): bool => $id > 0)));
+
+        if ($variantIds === []) {
+            return [];
+        }
+
+        $slug  = self::langCols_CC()['slug'];
+        $marks = implode(',', array_fill(0, count($variantIds), '?'));
+        $sql   = $this->db_obj->prepare(
+            "SELECT v.id, v.item_id, v.code, v.size, COALESCE(m.name, v.name) AS model_name,
+                    CAST(v.price AS DECIMAL(10,2)) AS price, v.instock,
+                    COALESCE(NULLIF(m.pic_name, ''), NULLIF(v.pic_name, '')) AS model_pic,
+                    it.name, it.url, mn.{$slug} AS cat_slug, f.file_name, im.preorder_date
+             FROM item_variants AS v
+             INNER JOIN items_main AS im ON im.id = v.item_id
+             INNER JOIN item_translations AS it ON it.item_id = im.id AND it.lang = ?
+             LEFT JOIN item_variants AS m ON m.id = v.model_id AND m.is_model = 1
+             LEFT JOIN menu AS mn ON mn.id = im.category
+             LEFT JOIN files AS f ON f.id_items = im.id AND f.application = 'miniPic'
+             WHERE v.id IN ({$marks})
+               AND v.unvisible = 0 AND (v.is_model = 0 OR v.only_model = 1)
+               AND im.unvisible = 0 AND it.is_active = 1"
+        );
+        $sql->execute(array_merge([defined('SITE_LANG') ? SITE_LANG : 'en'], $variantIds));
+
+        $result = [];
+        foreach ($sql->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $itemId = (int) $row['item_id'];
+            $result[(int) $row['id']] = [
+                'item_id'  => $itemId,
+                'name'     => (string) $row['name'],
+                'model'    => (string) $row['model_name'],
+                'size'     => $row['size'] !== null && $row['size'] !== '' ? (string) $row['size'] : null,
+                'code'     => (string) $row['code'],
+                'price'    => (string) $row['price'],
+                'in_stock' => (int) $row['instock'],
+                // Date (Y-m-d) if the item is on pre-order, otherwise null.
+                'preorder_date' => self::activePreorderDate_CC($row['preorder_date']),
+                // The picture of the model if it has one, otherwise the small picture of the item.
+                'pic'      => ($row['model_pic'] ?: $row['file_name'])
+                    ? "/items_pic/{$itemId}/" . rawurlencode((string) ($row['model_pic'] ?: $row['file_name']))
+                    : '',
+                'url'      => '/' . $row['cat_slug'] . '/' . $row['url'],
+            ];
+        }
+
+        return $result;
+  }
+
+  /**
+   * Items that have NO variants to choose from: exactly one visible buyable row and it is the
+   * simple row (not a model, not a size of a model). Only for these items a catalog page may add
+   * to the basket directly; every other item needs a model/size chosen on its own page.
+   *
+   * @param int[] $itemIds
+   * @return array<int, int> item id => id of its only variant
+   */
+  public function getSimpleVariantIds_CC(array $itemIds): array
+  {
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0)));
+
+        if ($itemIds === []) {
+            return [];
+        }
+
+        $marks = implode(',', array_fill(0, count($itemIds), '?'));
+        $sql   = $this->db_obj->prepare(
+            "SELECT item_id, MIN(id) AS variant_id
+             FROM item_variants
+             WHERE item_id IN ({$marks})
+               AND unvisible = 0 AND (is_model = 0 OR only_model = 1)
+             GROUP BY item_id
+             HAVING COUNT(*) = 1 AND MAX(is_model) = 0 AND MAX(model_id IS NOT NULL) = 0"
+        );
+        $sql->execute($itemIds);
+
+        $result = [];
+        foreach ($sql->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(int) $row['item_id']] = (int) $row['variant_id'];
+        }
+
+        return $result;
+  }
+
   public function getItemByURL($url)
   {
         $lang  = defined('SITE_LANG') ? SITE_LANG : 'en';
         $query = "SELECT im.id, it.name, it.price, im.ready, b.name, im.category,
-                         b.id, b.logo_name, im.code, it.text, it.description, it.add_text
+                         b.id, b.logo_name, im.code, it.text, it.description, it.add_text,
+                         im.preorder_date
                   FROM items_main AS im
                   INNER JOIN item_translations AS it
                       ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -53,7 +214,9 @@ class Item
             $arr['text']       = $row[9];
             $arr['seo']        = $row[10];
             $arr['add_file']   = $row[11];
+            $arr['preorder_date'] = self::activePreorderDate_CC($row[12]);
         }
+//echo ("kaval - ".$arr['brands']);
 
         if (empty($arr)) {
             return [];
@@ -61,6 +224,136 @@ class Item
         $arr['text'] = $this->cleanHtmlDescription((string)($arr['text'] ?? ''));
         return $arr;
   }
+
+
+    /**
+     * Save or update knife dimensional specs in item_knife_specs.
+     */
+    public function saveKnifeSpecs_CC(int $itemId, array $specs): void
+    {
+        $stmt = $this->db_obj->prepare(
+            'INSERT INTO item_knife_specs
+                 (item_id, blade_length_mm, cutting_edge_mm, closed_length_mm,
+                  overall_length_mm, blade_thickness_mm, weight_g)
+             VALUES (:id, :bl, :ce, :cl, :ol, :bt, :wg)
+             ON DUPLICATE KEY UPDATE
+                 blade_length_mm    = VALUES(blade_length_mm),
+                 cutting_edge_mm    = VALUES(cutting_edge_mm),
+                 closed_length_mm   = VALUES(closed_length_mm),
+                 overall_length_mm  = VALUES(overall_length_mm),
+                 blade_thickness_mm = VALUES(blade_thickness_mm),
+                 weight_g           = VALUES(weight_g),
+                 updated_at         = NOW()'
+        );
+        $stmt->execute([
+            ':id' => $itemId,
+            ':bl' => $specs['blade_length_mm'],
+            ':ce' => $specs['cutting_edge_mm'],
+            ':cl' => $specs['closed_length_mm'],
+            ':ol' => $specs['overall_length_mm'],
+            ':bt' => $specs['blade_thickness_mm'],
+            ':wg' => $specs['weight_g'],
+        ]);
+    }
+
+    /**
+     * Fetch existing knife specs row for WMS pre-population.
+     */
+    public function getKnifeSpecsById_CC(int $itemId): ?array
+    {
+        $stmt = $this->db_obj->prepare(
+            'SELECT blade_length_mm, cutting_edge_mm, closed_length_mm,
+                    overall_length_mm, blade_thickness_mm, weight_g
+             FROM item_knife_specs WHERE item_id = ? LIMIT 1'
+        );
+        $stmt->execute([$itemId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * Return current filter_values linked to an item for a given group.
+     * Used in WMS to pre-populate steel and origin autocomplete fields.
+     */
+    public function getItemFilterValuesByGroup_CC(int $itemId, int $groupId): array
+    {
+        $stmt = $this->db_obj->prepare(
+            'SELECT fv.id, fv.name_en AS name, fv.code
+             FROM item_filter_map fm
+             JOIN filter_values fv ON fv.id = fm.filter_value_id
+             WHERE fm.item_id = ? AND fm.filter_group_id = ? AND fv.is_active = 1
+             ORDER BY fv.sort_order, fv.id'
+        );
+        $stmt->execute([$itemId, $groupId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Returns knife specifications and country of origin for a given item.
+     * Returns empty array if the item is not in the Knives category (id=1).
+     *
+     * @return array{specs: array|null, origin: string|null}
+     */
+    public function getKnifeDetails_CC(int $itemId, int $categoryId): array
+    {
+        if ($categoryId !== 1) {
+            return ['specs' => null, 'steel' => null, 'origin' => null];
+        }
+
+        $result = ['specs' => null, 'steel' => null, 'origin' => null];
+
+        // Numerical specs
+        $stmt = $this->db_obj->prepare(
+            'SELECT blade_length_mm, cutting_edge_mm, closed_length_mm,
+                    overall_length_mm, blade_thickness_mm, weight_g
+             FROM item_knife_specs
+             WHERE item_id = :id
+             LIMIT 1'
+        );
+        $stmt->execute([':id' => $itemId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row !== false) {
+            $result['specs'] = $row;
+        }
+
+        $nameCol = self::langCols_CC()['name'];
+
+        // Blade steel type(s) — a knife may have more than one (e.g. Damascus)
+        $stmt = $this->db_obj->prepare(
+            "SELECT COALESCE(NULLIF(fv.{$nameCol}, ''), fv.name_en)
+             FROM item_filter_map fm
+             JOIN filter_values fv ON fv.id = fm.filter_value_id
+             JOIN filter_groups fg ON fg.id = fm.filter_group_id
+             WHERE fm.item_id     = :id
+               AND fg.code        = 'blade_steel'
+               AND fg.category_id = 1
+             ORDER BY fv.sort_order"
+        );
+        $stmt->execute([':id' => $itemId]);
+        $steels = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (!empty($steels)) {
+            $result['steel'] = implode(', ', $steels);
+        }
+
+        // Country of origin
+        $stmt = $this->db_obj->prepare(
+            "SELECT COALESCE(NULLIF(fv.{$nameCol}, ''), fv.name_en)
+             FROM item_filter_map fm
+             JOIN filter_values fv ON fv.id  = fm.filter_value_id
+             JOIN filter_groups fg ON fg.id  = fm.filter_group_id
+             WHERE fm.item_id     = :id
+               AND fg.code        = 'origin'
+               AND fg.category_id = 1
+             LIMIT 1"
+        );
+        $stmt->execute([':id' => $itemId]);
+        $origin = $stmt->fetchColumn();
+        if ($origin !== false && $origin !== '') {
+            $result['origin'] = (string)$origin;
+        }
+
+        return $result;
+    }
 
 
     private  function cleanHtmlDescription(string $html): string
@@ -1061,6 +1354,48 @@ class Item
    }
    
    
+    /**
+     * All visible buyable variants of a product from item_variants. Buyable rows are the rows with
+     * is_model = 0 (a simple product, or a size of a model) and the model rows with only_model = 1
+     * (a model without sizes, which carries its own code, price and stock).
+     * model_id is the id of the model row (for a model without sizes it is the row itself) or null for a
+     * simple product; name and picture of a size come from its model row.
+     *
+     * @return list<array{id: int, model_id: ?int, name: string, code: string, size: ?string,
+     *     price: float, instock: int, pic_name: ?string, is_default: int}>
+     */
+    public function getItemVariants_CC(int $itemId): array
+    {
+        $sql = $this->db_obj->prepare(
+            'SELECT v.id, IF(v.only_model = 1, v.id, v.model_id) AS model_id, COALESCE(m.name, v.name) AS name,
+                    v.code, v.size, v.price, v.instock,
+                    COALESCE(m.pic_name, v.pic_name) AS pic_name, v.is_default
+             FROM item_variants v
+             LEFT JOIN item_variants m ON m.id = v.model_id AND m.is_model = 1 AND m.unvisible = 0
+             WHERE v.item_id = :item_id AND v.unvisible = 0 AND (v.is_model = 0 OR v.only_model = 1)
+             ORDER BY COALESCE(v.model_id, v.id), v.id'
+        );
+        $sql->bindValue(':item_id', $itemId, PDO::PARAM_INT);
+        $sql->execute();
+
+        $variants = [];
+        while ($row = $sql->fetch(PDO::FETCH_ASSOC)) {
+            $variants[] = [
+                'id'             => (int)$row['id'],
+                'model_id'       => $row['model_id'] !== null ? (int)$row['model_id'] : null,
+                'name'           => (string)$row['name'],
+                'code'           => (string)$row['code'],
+                'size'           => $row['size'] !== null && $row['size'] !== '' ? (string)$row['size'] : null,
+                'price'          => (float)$row['price'],
+                'instock'        => (int)$row['instock'],
+                'pic_name'       => $row['pic_name'] !== null && $row['pic_name'] !== '' ? (string)$row['pic_name'] : null,
+                'is_default'     => (int)$row['is_default'],
+            ];
+        }
+
+        return $variants;
+    }
+
    public function getSpecialPic($id)
    {
    	$sql = $this->db_obj->prepare("SELECT file_name FROM files WHERE id_items = ? AND application='specialPic' ");  
@@ -1779,7 +2114,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -1790,7 +2126,7 @@ class Item
              WHERE it.recommended = 1
                AND im.unvisible = 0
                AND it.is_active = 1
-             ORDER BY it.update_time DESC
+             ORDER BY it.update_time DESC, im.id DESC
              LIMIT {$limit}"
         );
         $sql->execute();
@@ -1805,6 +2141,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -1827,7 +2164,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -1845,12 +2183,10 @@ class Item
         foreach ($sql as $row) {
             $price = (float)$row[2];
             if ($price < 0.01) {
-                $models = $this->getItemModels($row[0]);
-                if ($models) {
-                    $price = (float)$models[0]['price'];
-                    if ($price < 0.01) {
-                        $secondModels = $this->getItemModelsSecond($models[0]['id']);
-                        $price = (float)($secondModels['price'][0] ?? 0);
+                // No price on the item itself: use the lowest positive price of its variants
+                foreach ($this->getItemVariants_CC((int)$row[0]) as $variant) {
+                    if ($variant['price'] > 0 && ($price < 0.01 || $variant['price'] < $price)) {
+                        $price = $variant['price'];
                     }
                 }
             }
@@ -1863,6 +2199,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -1885,7 +2222,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -1911,6 +2249,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -1932,7 +2271,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -1961,6 +2301,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -2214,6 +2555,18 @@ class Item
     }
 
     /**
+     * URL slug of a brand by its id (for /brand/<slug> links); null when the brand does not exist.
+     */
+    public function getBrandSlugById_CC(int $brandId): ?string
+    {
+        $sql = $this->db_obj->prepare('SELECT slug FROM brands WHERE id = ? LIMIT 1');
+        $sql->bindValue(1, $brandId, PDO::PARAM_INT);
+        $sql->execute();
+        $slug = $sql->fetchColumn();
+        return ($slug !== false && $slug !== '') ? (string)$slug : null;
+    }
+
+    /**
      * Find an active filter group for a given category by its language-aware slug.
      * Returns ['id', 'name', 'slug', 'code', 'sort_order'] or null.
      * 'code' is the stable internal key independent of language and URL.
@@ -2278,7 +2631,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -2311,6 +2665,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -2343,6 +2698,89 @@ class Item
     }
 
     /**
+     * Count the items of a category that are in a filter group (item_filter_map.filter_group_id), whatever the
+     * value. Used for groups without values (stored with filter_value_id = 0).
+     */
+    public function countItemsByFilterGroup_CC(int $categoryId, int $filterGroupId): int
+    {
+        $lang = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $sql  = $this->db_obj->prepare(
+            "SELECT COUNT(*)
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = '{$lang}'
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             WHERE im.category = ?
+               AND im.id IN (SELECT item_id FROM item_filter_map WHERE filter_group_id = ?)
+               AND im.unvisible = 0
+               AND it.is_active = 1"
+        );
+        $sql->bindValue(1, $categoryId, PDO::PARAM_INT);
+        $sql->bindValue(2, $filterGroupId, PDO::PARAM_INT);
+        $sql->execute();
+        return (int)$sql->fetchColumn();
+    }
+
+    /**
+     * Paginated items of a category that are in a filter group (see countItemsByFilterGroup_CC).
+     * Same row shape as getItemsByFilterValue_CC.
+     */
+    public function getItemsByFilterGroup_CC(
+        int $categoryId,
+        int $filterGroupId,
+        int $limit,
+        int $offset
+    ): array {
+        $lang        = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $menuSlugCol = self::langCols_CC()['slug'];
+        $sql = $this->db_obj->prepare(
+            "SELECT im.id,
+                    it.name,
+                    it.price,
+                    b.name AS brand_name,
+                    it.url,
+                    f.file_name,
+                    im.ready,
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = '{$lang}'
+             INNER JOIN brands AS b ON im.brand = b.id
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             LEFT JOIN menu AS m ON im.category = m.id
+             WHERE im.category = ?
+               AND im.id IN (SELECT item_id FROM item_filter_map WHERE filter_group_id = ?)
+               AND im.unvisible = 0
+               AND it.is_active = 1
+             ORDER BY im.id DESC
+             LIMIT ? OFFSET ?"
+        );
+        $sql->bindValue(1, $categoryId, PDO::PARAM_INT);
+        $sql->bindValue(2, $filterGroupId, PDO::PARAM_INT);
+        $sql->bindValue(3, $limit, PDO::PARAM_INT);
+        $sql->bindValue(4, $offset, PDO::PARAM_INT);
+        $sql->execute();
+        $items = [];
+        foreach ($sql as $row) {
+            $items[] = [
+                'id'            => $row[0],
+                'name'          => $row[1],
+                'price'         => (float)$row[2],
+                'brand'         => $row[3],
+                'url'           => $row[4],
+                'pic'           => $row[5],
+                'ready'         => (int)$row[6],
+                'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
+            ];
+        }
+        return $items;
+    }
+
+    /**
      * Paginated items filtered by brand within a category.
      */
     public function getItemsByBrandInCategory_CC(
@@ -2361,7 +2799,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -2392,6 +2831,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -2417,6 +2857,81 @@ class Item
         );
         $sql->bindValue(1, $categoryId, PDO::PARAM_INT);
         $sql->bindValue(2, $brandId, PDO::PARAM_INT);
+        $sql->execute();
+        return (int)$sql->fetchColumn();
+    }
+
+    /**
+     * Paginated items of one brand across ALL categories (page /brand/<slug>).
+     * Same row shape as getItemsByBrandInCategory_CC().
+     */
+    public function getItemsByBrand_CC(int $brandId, int $limit, int $offset): array
+    {
+        $lang        = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $menuSlugCol = self::langCols_CC()['slug'];
+        $sql = $this->db_obj->prepare(
+            "SELECT im.id,
+                    it.name,
+                    it.price,
+                    b.name AS brand_name,
+                    it.url,
+                    f.file_name,
+                    im.ready,
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = '{$lang}'
+             INNER JOIN brands AS b ON im.brand = b.id
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             INNER JOIN menu AS m ON im.category = m.id
+             WHERE im.brand = ?
+               AND im.unvisible = 0
+               AND it.is_active = 1
+             ORDER BY im.id DESC
+             LIMIT ? OFFSET ?"
+        );
+        $sql->bindValue(1, $brandId, PDO::PARAM_INT);
+        $sql->bindValue(2, $limit, PDO::PARAM_INT);
+        $sql->bindValue(3, $offset, PDO::PARAM_INT);
+        $sql->execute();
+        $items = [];
+        foreach ($sql as $row) {
+            $items[] = [
+                'id'            => $row[0],
+                'name'          => $row[1],
+                'price'         => (float)$row[2],
+                'brand'         => $row[3],
+                'url'           => $row[4],
+                'pic'           => $row[5],
+                'ready'         => (int)$row[6],
+                'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
+            ];
+        }
+        return $items;
+    }
+
+    /**
+     * Count the items of one brand across all categories (same conditions as getItemsByBrand_CC()).
+     */
+    public function countItemsByBrand_CC(int $brandId): int
+    {
+        $lang = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $sql  = $this->db_obj->prepare(
+            "SELECT COUNT(*)
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = '{$lang}'
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             INNER JOIN menu AS m ON im.category = m.id
+             WHERE im.brand = ?
+               AND im.unvisible = 0
+               AND it.is_active = 1"
+        );
+        $sql->bindValue(1, $brandId, PDO::PARAM_INT);
         $sql->execute();
         return (int)$sql->fetchColumn();
     }
@@ -2448,9 +2963,10 @@ class Item
                         na.url,
                         f.file_name,
                         na.ready,
-                        m.{$menuSlugCol} AS category_name
+                        m.{$menuSlugCol} AS category_name,
+                        na.preorder_date
                  FROM (
-                     SELECT im2.id, it2.name, it2.price, it2.url, im2.ready, im2.brand, im2.category
+                     SELECT im2.id, it2.name, it2.price, it2.url, im2.ready, im2.preorder_date, im2.brand, im2.category
                      FROM items_main AS im2
                      INNER JOIN item_translations AS it2
                          ON it2.item_id = im2.id AND it2.lang = '{$lang}'
@@ -2479,6 +2995,7 @@ class Item
                     'pic'           => $row[5],
                     'ready'         => (int)$row[6],
                     'category_name' => (string)($row[7] ?? ''),
+                    'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
                 ];
             }
             return $items;
@@ -2500,7 +3017,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -2530,6 +3048,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -2619,7 +3138,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -2632,7 +3152,7 @@ class Item
                AND it.is_active = 1
                AND it.price > 0
                {$priceWhere}
-             ORDER BY it.price ASC
+             ORDER BY it.price ASC, im.id DESC
              LIMIT ? OFFSET ?"
         );
         $paramIndex = 1;
@@ -2655,6 +3175,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -2744,6 +3265,119 @@ class Item
     }
 
     /**
+     * Search filter_values in a group by name (en/bg) or code using LIKE.
+     * Used by the WMS knife autocomplete endpoint.
+     * Returns [['id', 'name', 'code'], ...]
+     */
+    public function searchFilterValues_CC(int $groupId, string $term): array
+    {
+        $like = '%' . $term . '%';
+        $stmt = $this->db_obj->prepare(
+            'SELECT id, name_en AS name, code
+             FROM filter_values
+             WHERE group_id = ? AND is_active = 1
+               AND (name_en LIKE ? OR name_bg LIKE ? OR code LIKE ?)
+             ORDER BY name_en
+             LIMIT 25'
+        );
+        $stmt->execute([$groupId, $like, $like, $like]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Add a new filter_value to a group, or return the existing one if the
+     * generated code is already taken.
+     * Returns ['id' => int, 'name' => string, 'created' => bool].
+     */
+    public function addOrGetFilterValue_CC(int $groupId, string $name): array
+    {
+        $code = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '_', $name), '_'));
+        $slug = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', $name), '-'));
+
+        $stmtChk = $this->db_obj->prepare(
+            'SELECT id, name_en FROM filter_values WHERE group_id = ? AND code = ? LIMIT 1'
+        );
+        $stmtChk->execute([$groupId, $code]);
+        $existing = $stmtChk->fetch(PDO::FETCH_ASSOC);
+
+        if ($existing) {
+            return [
+                'id'      => (int)$existing['id'],
+                'name'    => $existing['name_en'],
+                'created' => false,
+            ];
+        }
+
+        $this->db_obj->prepare(
+            'INSERT INTO filter_values
+                 (group_id, code, name_bg, slug_bg, name_en, slug_en, sort_order, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 1)'
+        )->execute([$groupId, $code, $name, $slug, $name, $slug]);
+
+        return [
+            'id'      => (int)$this->db_obj->lastInsertId(),
+            'name'    => $name,
+            'created' => true,
+        ];
+    }
+
+    /**
+     * Set or clear a brand's visibility in knife_menu_brand.
+     * Inserts a new row (with sort_order = max+10) when the brand is not yet listed.
+     * Returns false only when the brand is not found or is soft-deleted.
+     */
+    public function setKnifeBrandVisibility_CC(int $brandId, bool $visible): bool
+    {
+        $stmtBrand = $this->db_obj->prepare(
+            "SELECT id FROM brands WHERE id = ? AND del = '0' LIMIT 1"
+        );
+        $stmtBrand->execute([$brandId]);
+        if ($stmtBrand->fetchColumn() === false) {
+            return false;
+        }
+
+        $stmtChk = $this->db_obj->prepare(
+            'SELECT brands_id FROM knife_menu_brand WHERE brands_id = ? LIMIT 1'
+        );
+        $stmtChk->execute([$brandId]);
+        $exists = ($stmtChk->fetchColumn() !== false);
+
+        if ($visible) {
+            if ($exists) {
+                $this->db_obj->prepare(
+                    'UPDATE knife_menu_brand SET is_visible = 1 WHERE brands_id = ?'
+                )->execute([$brandId]);
+            } else {
+                $maxOrder = (int)$this->db_obj->query(
+                    'SELECT COALESCE(MAX(sort_order), 0) FROM knife_menu_brand'
+                )->fetchColumn();
+                $this->db_obj->prepare(
+                    'INSERT INTO knife_menu_brand (brands_id, sort_order, is_visible) VALUES (?, ?, 1)'
+                )->execute([$brandId, $maxOrder + 10]);
+            }
+        } else {
+            if ($exists) {
+                $this->db_obj->prepare(
+                    'UPDATE knife_menu_brand SET is_visible = 0 WHERE brands_id = ?'
+                )->execute([$brandId]);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Hide a brand from knife_menu_brand when it is soft-deleted.
+     * Called from brands-edit-save.php after softDeleteBrand_CC().
+     */
+    public function hideDeletedBrandFromKnifeMenu_CC(int $brandId): void
+    {
+        $this->db_obj->prepare(
+            'UPDATE knife_menu_brand SET is_visible = 0 WHERE brands_id = ?'
+        )->execute([$brandId]);
+    }
+
+    /**
      * Get the min and max price of visible products in a category.
      * Returns ['min' => float, 'max' => float].
      */
@@ -2772,23 +3406,97 @@ class Item
     }
 
     /**
+     * Returns distinct origin filter values that have at least one active item in $catId.
+     * Used to populate the Country of Origin checkbox panel.
+     */
+    public function getOriginFilterValuesInCategory_CC(int $catId): array
+    {
+        $lang    = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $nameCol = 'name_' . $lang;
+        $stmt = $this->db_obj->prepare(
+            "SELECT DISTINCT fv.id, fv.{$nameCol} AS name
+             FROM filter_values fv
+             JOIN filter_groups fg ON fg.id = fv.group_id
+                 AND fg.code = 'origin' AND fg.category_id = ?
+             JOIN item_filter_map fm ON fm.filter_value_id = fv.id
+             JOIN items_main im      ON im.id = fm.item_id
+                 AND im.category = ? AND im.unvisible = 0
+             JOIN item_translations it ON it.item_id = im.id
+                 AND it.lang = '{$lang}' AND it.is_active = 1
+             WHERE fv.is_active = 1
+             ORDER BY fv.name_en"
+        );
+        $stmt->bindValue(1, $catId, PDO::PARAM_INT);
+        $stmt->bindValue(2, $catId, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Returns MIN/MAX ranges for blade_length_mm, overall_length_mm and weight_g
+     * across active items in $catId that have knife spec data.
+     *
+     * @return array{blade_min: float, blade_max: float, overall_min: float, overall_max: float, weight_min: float, weight_max: float}
+     */
+    public function getKnifeSpecRangesInCategory_CC(int $catId): array
+    {
+        $lang = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $stmt = $this->db_obj->prepare(
+            "SELECT
+                 COALESCE(MIN(s.blade_length_mm),   0)    AS blade_min,
+                 COALESCE(MAX(s.blade_length_mm),   999)  AS blade_max,
+                 COALESCE(MIN(s.overall_length_mm), 0)    AS overall_min,
+                 COALESCE(MAX(s.overall_length_mm), 999)  AS overall_max,
+                 COALESCE(MIN(s.weight_g),          0)    AS weight_min,
+                 COALESCE(MAX(s.weight_g),          9999) AS weight_max
+             FROM item_knife_specs s
+             JOIN items_main im ON im.id = s.item_id
+                 AND im.category = ? AND im.unvisible = 0
+             JOIN item_translations it ON it.item_id = im.id
+                 AND it.lang = '{$lang}' AND it.is_active = 1"
+        );
+        $stmt->bindValue(1, $catId, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: [
+            'blade_min' => 0, 'blade_max' => 999,
+            'overall_min' => 0, 'overall_max' => 999,
+            'weight_min' => 0, 'weight_max' => 9999,
+        ];
+    }
+
+    /**
      * Build the WHERE clause string and bound-parameter list for multi-filter queries.
      * Internal helper shared by countItemsByMultiFilter_CC and getItemsByMultiFilter_CC.
      *
      * Dimensions combine with AND; values within a dimension combine with OR (IN clause).
      *
-     * @param int[]      $brandIds      Brand IDs to include (empty = all brands)
-     * @param int[]      $steelValueIds Filter-value IDs for blade-steel group (empty = all)
-     * @param float|null $priceMin      Lower price bound (null = no lower limit)
-     * @param float|null $priceMax      Upper price bound (null = no upper limit)
+     * @param int[]      $brandIds      Brand IDs (empty = all brands)
+     * @param int[]      $steelValueIds Filter-value IDs for blade-steel (empty = all)
+     * @param float|null $priceMin      Lower price bound (null = no limit)
+     * @param float|null $priceMax      Upper price bound (null = no limit)
+     * @param int[]      $originIds     Filter-value IDs for origin group (empty = all)
+     * @param float|null $bladeMin      Min blade_length_mm (null = no limit)
+     * @param float|null $bladeMax      Max blade_length_mm (null = no limit)
+     * @param float|null $overallMin    Min overall_length_mm (null = no limit)
+     * @param float|null $overallMax    Max overall_length_mm (null = no limit)
+     * @param float|null $weightMin     Min weight_g (null = no limit)
+     * @param float|null $weightMax     Max weight_g (null = no limit)
      * @return array{0: string, 1: list<array{0: mixed, 1: int}>}
      */
     private function buildMultiFilterWhere_CC(
-        int $catId,
-        array $brandIds,
-        array $steelValueIds,
+        int    $catId,
+        array  $brandIds,
+        array  $steelValueIds,
         ?float $priceMin,
         ?float $priceMax,
+        array  $originIds   = [],
+        ?float $bladeMin    = null,
+        ?float $bladeMax    = null,
+        ?float $overallMin  = null,
+        ?float $overallMax  = null,
+        ?float $weightMin   = null,
+        ?float $weightMax   = null,
         ?array $filterContext = null
     ): array {
         $lang   = defined('SITE_LANG') ? SITE_LANG : 'en';
@@ -2811,6 +3519,14 @@ class Item
             }
         }
 
+        if (!empty($originIds)) {
+            $ph      = implode(',', array_fill(0, count($originIds), '?'));
+            $where[] = "im.id IN (SELECT item_id FROM item_filter_map WHERE filter_value_id IN ({$ph}))";
+            foreach ($originIds as $id) {
+                $params[] = [(int)$id, PDO::PARAM_INT];
+            }
+        }
+
         if ($priceMin !== null) {
             $where[]  = "it.price >= ?";
             $params[] = [$priceMin, PDO::PARAM_STR];
@@ -2820,28 +3536,44 @@ class Item
             $params[] = [$priceMax, PDO::PARAM_STR];
         }
 
+        // Knife spec range filters — use IN subquery against item_knife_specs
+        if ($bladeMin !== null || $bladeMax !== null) {
+            $cond = [];
+            if ($bladeMin !== null) { $cond[] = 'blade_length_mm >= ?'; $params[] = [$bladeMin, PDO::PARAM_STR]; }
+            if ($bladeMax !== null) { $cond[] = 'blade_length_mm <= ?'; $params[] = [$bladeMax, PDO::PARAM_STR]; }
+            $where[] = 'im.id IN (SELECT item_id FROM item_knife_specs WHERE ' . implode(' AND ', $cond) . ')';
+        }
+        if ($overallMin !== null || $overallMax !== null) {
+            $cond = [];
+            if ($overallMin !== null) { $cond[] = 'overall_length_mm >= ?'; $params[] = [$overallMin, PDO::PARAM_STR]; }
+            if ($overallMax !== null) { $cond[] = 'overall_length_mm <= ?'; $params[] = [$overallMax, PDO::PARAM_STR]; }
+            $where[] = 'im.id IN (SELECT item_id FROM item_knife_specs WHERE ' . implode(' AND ', $cond) . ')';
+        }
+        if ($weightMin !== null || $weightMax !== null) {
+            $cond = [];
+            if ($weightMin !== null) { $cond[] = 'weight_g >= ?'; $params[] = [$weightMin, PDO::PARAM_STR]; }
+            if ($weightMax !== null) { $cond[] = 'weight_g <= ?'; $params[] = [$weightMax, PDO::PARAM_STR]; }
+            $where[] = 'im.id IN (SELECT item_id FROM item_knife_specs WHERE ' . implode(' AND ', $cond) . ')';
+        }
+
         // Layer filterContext constraints so multi-filter works within a filtered URL
         // e.g. /knives/shop/new-arrivals — filter only within that subset
         if ($filterContext !== null) {
             $mode = $filterContext['mode'];
             if ($mode === 'filter') {
-                // URL filter group/value (e.g. /knives/type/folding-knives)
                 $where[]  = "im.id IN (SELECT item_id FROM item_filter_map WHERE filter_value_id = ?)";
                 $params[] = [(int)$filterContext['value']['id'], PDO::PARAM_INT];
             } elseif ($mode === 'brand') {
-                // URL brand filter (e.g. /knives/brand/mora)
                 $where[]  = "im.brand = ?";
                 $params[] = [(int)$filterContext['brand']['id'], PDO::PARAM_INT];
             } elseif ($mode === 'shop') {
                 $shopSlug = $filterContext['value']['slug'];
-                if ($shopSlug === 'best-sellers') {
+                // Both the English and the Bulgarian slugs (.bg)
+                if (in_array($shopSlug, ['best-sellers', 'nai-prodavani'], true)) {
                     $where[] = "it.bestsellers = 1";
-                } elseif ($shopSlug === 'featured') {
+                } elseif (in_array($shopSlug, ['featured', 'preporychani'], true)) {
                     $where[] = "it.recommended = 1";
-                } elseif ($shopSlug === 'new-arrivals') {
-                    // Restrict to the same 72-item new-arrivals pool (newest by id).
-                    // Wrapped in a derived table because MariaDB does not support LIMIT
-                    // directly inside an IN() subquery.
+                } elseif (in_array($shopSlug, ['new-arrivals', 'novi-artikuli'], true)) {
                     $where[]  = "im.id IN (SELECT na.id FROM (
                                      SELECT im2.id FROM items_main AS im2
                                      INNER JOIN item_translations AS it2
@@ -2869,22 +3601,28 @@ class Item
     /**
      * Count visible items matching optional multi-dimension filter criteria.
      * Empty arrays or null = no filter on that dimension (all items pass).
-     *
-     * @param int[]      $brandIds      Brand IDs to include (empty = all brands)
-     * @param int[]      $steelValueIds Filter-value IDs for blade-steel group (empty = all)
-     * @param float|null $priceMin      Lower price bound (null = no limit)
-     * @param float|null $priceMax      Upper price bound (null = no limit)
      */
     public function countItemsByMultiFilter_CC(
-        int $catId,
-        array $brandIds,
-        array $steelValueIds,
+        int    $catId,
+        array  $brandIds,
+        array  $steelValueIds,
         ?float $priceMin,
         ?float $priceMax,
+        array  $originIds   = [],
+        ?float $bladeMin    = null,
+        ?float $bladeMax    = null,
+        ?float $overallMin  = null,
+        ?float $overallMax  = null,
+        ?float $weightMin   = null,
+        ?float $weightMax   = null,
         ?array $filterContext = null
     ): int {
         $lang = defined('SITE_LANG') ? SITE_LANG : 'en';
-        [$whereSql, $params] = $this->buildMultiFilterWhere_CC($catId, $brandIds, $steelValueIds, $priceMin, $priceMax, $filterContext);
+        [$whereSql, $params] = $this->buildMultiFilterWhere_CC(
+            $catId, $brandIds, $steelValueIds, $priceMin, $priceMax,
+            $originIds, $bladeMin, $bladeMax, $overallMin, $overallMax, $weightMin, $weightMax,
+            $filterContext
+        );
         $stmt = $this->db_obj->prepare(
             "SELECT COUNT(DISTINCT im.id)
              FROM items_main AS im
@@ -2906,18 +3644,29 @@ class Item
      * See countItemsByMultiFilter_CC for parameter details.
      */
     public function getItemsByMultiFilter_CC(
-        int $catId,
-        array $brandIds,
-        array $steelValueIds,
+        int    $catId,
+        array  $brandIds,
+        array  $steelValueIds,
         ?float $priceMin,
         ?float $priceMax,
-        int $limit = 24,
-        int $offset = 0,
+        int    $limit       = 24,
+        int    $offset      = 0,
+        array  $originIds   = [],
+        ?float $bladeMin    = null,
+        ?float $bladeMax    = null,
+        ?float $overallMin  = null,
+        ?float $overallMax  = null,
+        ?float $weightMin   = null,
+        ?float $weightMax   = null,
         ?array $filterContext = null
     ): array {
         $lang        = defined('SITE_LANG') ? SITE_LANG : 'en';
         $menuSlugCol = self::langCols_CC()['slug'];
-        [$whereSql, $params] = $this->buildMultiFilterWhere_CC($catId, $brandIds, $steelValueIds, $priceMin, $priceMax, $filterContext);
+        [$whereSql, $params] = $this->buildMultiFilterWhere_CC(
+            $catId, $brandIds, $steelValueIds, $priceMin, $priceMax,
+            $originIds, $bladeMin, $bladeMax, $overallMin, $overallMax, $weightMin, $weightMax,
+            $filterContext
+        );
 
         $stmt = $this->db_obj->prepare(
             "SELECT im.id,
@@ -2927,7 +3676,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -2957,6 +3707,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -3001,9 +3752,10 @@ class Item
                     na.url,
                     f.file_name,
                     na.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    na.preorder_date
              FROM (
-                 SELECT im2.id, it2.name, it2.price, it2.url, im2.ready, im2.brand, im2.category
+                 SELECT im2.id, it2.name, it2.price, it2.url, im2.ready, im2.preorder_date, im2.brand, im2.category
                  FROM items_main AS im2
                  INNER JOIN item_translations AS it2
                      ON it2.item_id = im2.id AND it2.lang = '{$lang}'
@@ -3031,6 +3783,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -3072,7 +3825,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -3100,6 +3854,7 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -3141,7 +3896,8 @@ class Item
                     it.url,
                     f.file_name,
                     im.ready,
-                    m.{$menuSlugCol} AS category_name
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
              FROM items_main AS im
              INNER JOIN item_translations AS it
                  ON it.item_id = im.id AND it.lang = '{$lang}'
@@ -3152,7 +3908,7 @@ class Item
              WHERE it.recommended = 1
                AND im.unvisible = 0
                AND it.is_active = 1
-             ORDER BY it.update_time DESC
+             ORDER BY it.update_time DESC, im.id DESC
              LIMIT ? OFFSET ?"
         );
         $sql->bindValue(1, $limit,  PDO::PARAM_INT);
@@ -3169,6 +3925,78 @@ class Item
                 'pic'           => $row[5],
                 'ready'         => (int)$row[6],
                 'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
+            ];
+        }
+        return $items;
+    }
+
+    /**
+     * Number of visible items on pre-order (preorder_date today or later, the only rule).
+     */
+    public function countPreorderItems_CC(): int
+    {
+        $lang = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $sql  = $this->db_obj->prepare(
+            "SELECT COUNT(*)
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = '{$lang}'
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             WHERE im.preorder_date >= CURDATE()
+               AND im.unvisible = 0
+               AND it.is_active = 1"
+        );
+        $sql->execute();
+        return (int)$sql->fetchColumn();
+    }
+
+    /**
+     * Paginated items on pre-order, the nearest date first. Same row shape as getAllFeaturedItems_CC().
+     */
+    public function getPreorderItems_CC(int $limit = 24, int $offset = 0): array
+    {
+        $lang        = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $menuSlugCol = self::langCols_CC()['slug'];
+        $sql = $this->db_obj->prepare(
+            "SELECT im.id,
+                    it.name,
+                    it.price,
+                    b.name AS brand_name,
+                    it.url,
+                    f.file_name,
+                    im.ready,
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = '{$lang}'
+             INNER JOIN brands AS b ON im.brand = b.id
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             LEFT JOIN menu AS m ON im.category = m.id
+             WHERE im.preorder_date >= CURDATE()
+               AND im.unvisible = 0
+               AND it.is_active = 1
+             ORDER BY im.preorder_date ASC, im.id DESC
+             LIMIT ? OFFSET ?"
+        );
+        $sql->bindValue(1, $limit,  PDO::PARAM_INT);
+        $sql->bindValue(2, $offset, PDO::PARAM_INT);
+        $sql->execute();
+        $items = [];
+        foreach ($sql as $row) {
+            $items[] = [
+                'id'            => $row[0],
+                'name'          => $row[1],
+                'price'         => (float)$row[2],
+                'brand'         => $row[3],
+                'url'           => $row[4],
+                'pic'           => $row[5],
+                'ready'         => (int)$row[6],
+                'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
             ];
         }
         return $items;
@@ -3341,20 +4169,21 @@ class Item
      * Insert a new row into items_main.
      * Returns the new auto-increment id on success, false on failure.
      *
-     * @param  array $data Keys: code, category, brand, ready, position
+     * @param  array $data Keys: code, category, brand, ready, position, preorder_date (Y-m-d or null)
      * @return int|false  Auto-increment id on success, false on failure.
      */
     public function insertItemMain_CC(array $data)
     {
         $stmt = $this->db_obj->prepare(
-            "INSERT INTO items_main (code, category, brand, ready, position, unvisible)
-             VALUES (:code, :category, :brand, :ready, :position, 0)"
+            "INSERT INTO items_main (code, category, brand, ready, preorder_date, position, unvisible, created_at)
+             VALUES (:code, :category, :brand, :ready, :preorder, :position, 0, UTC_TIMESTAMP())"
         );
         $ok = $stmt->execute([
             ':code'     => $data['code'],
             ':category' => (int)$data['category'],
             ':brand'    => isset($data['brand']) && $data['brand'] !== '' ? (int)$data['brand'] : null,
             ':ready'    => (int)($data['ready'] ?? 0),
+            ':preorder' => $data['preorder_date'] ?? null,
             ':position' => isset($data['position']) && $data['position'] !== '' ? (int)$data['position'] : null,
         ]);
         if (!$ok) {
@@ -3384,6 +4213,7 @@ class Item
                  category = :category,
                  brand    = :brand,
                  ready    = :ready,
+                 preorder_date = :preorder,
                  position = :position
              WHERE id = :id"
         );
@@ -3392,9 +4222,26 @@ class Item
             ':category' => (int)$data['category'],
             ':brand'    => isset($data['brand']) && $data['brand'] !== '' ? (int)$data['brand'] : null,
             ':ready'    => (int)($data['ready'] ?? 0),
+            ':preorder' => $data['preorder_date'] ?? null,
             ':position' => isset($data['position']) && $data['position'] !== '' ? (int)$data['position'] : null,
             ':id'       => $id,
         ]);
+    }
+
+    /**
+     * A pre-order date from a form: empty or invalid -> null, otherwise the date as Y-m-d.
+     * The date is not checked against today (an old date simply means "not on pre-order").
+     */
+    public function normalizePreorderDate_CC(?string $value): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+        return $date !== false && $date->format('Y-m-d') === $value ? $value : null;
     }
 
     /**
@@ -3538,6 +4385,7 @@ class Item
     /**
      * Get all filter map rows for an item.
      * Each row: ['filter_group_id' => int, 'filter_value_id' => int|null]
+     * filter_value_id is null for a group without values (stored as 0, see saveItemFilterMap_CC).
      *
      * @param  int $itemId
      * @return array
@@ -3552,9 +4400,10 @@ class Item
         $stmt->execute([$itemId]);
         $rows = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $valueId = $row['filter_value_id'] !== null ? (int)$row['filter_value_id'] : 0;
             $rows[] = [
                 'filter_group_id' => (int)$row['filter_group_id'],
-                'filter_value_id' => $row['filter_value_id'] !== null ? (int)$row['filter_value_id'] : null,
+                'filter_value_id' => $valueId > 0 ? $valueId : null,
             ];
         }
         return $rows;
@@ -3564,11 +4413,10 @@ class Item
      * Replace the full filter map for an item.
      * Each entry in $mappings must have keys: group_id (int), value_id (int|null).
      *
-     * NOTE: item_filter_map currently has PRIMARY KEY on item_id only, so the table
-     * can hold exactly ONE row per item. ON DUPLICATE KEY UPDATE is used so that
-     * multiple selections gracefully overwrite each other (last one wins) without
-     * crashing. To support multiple filter groups per item, add a composite PK on
-     * (item_id, filter_group_id, filter_value_id) in the database.
+     * A group that has no values (most categories except Knives) is stored with filter_value_id = 0
+     * ("the whole group"); the column is NOT NULL. The primary key must be
+     * (item_id, filter_group_id, filter_value_id), see migration/sql/05_item_filter_map_pk_CC.sql, so an item
+     * can be in several groups without values. Queries that join filter_values never match the 0.
      *
      * @param  int   $itemId
      * @param  array $mappings  e.g. [['group_id'=>3,'value_id'=>12], ['group_id'=>5,'value_id'=>null]]
@@ -3586,19 +4434,24 @@ class Item
         }
 
         // After DELETE above we have a clean slate — plain INSERT is safe.
-        // Composite PK (item_id, filter_group_id) prevents duplicates per group.
+        // The same (group, value) pair can be posted twice (checkbox + knife autocomplete): insert it once.
         $ins = $this->db_obj->prepare(
             "INSERT INTO item_filter_map (item_id, filter_group_id, filter_value_id)
              VALUES (?, ?, ?)"
         );
+        $seen = [];
         foreach ($mappings as $m) {
             $groupId = (int)($m['group_id'] ?? 0);
             if ($groupId <= 0) {
                 continue;
             }
-            $valueId = isset($m['value_id']) && $m['value_id'] !== '' && $m['value_id'] !== null
-                ? (int)$m['value_id']
-                : null;
+            // No value (a group without values) is stored as 0
+            $valueId = isset($m['value_id']) && $m['value_id'] !== '' ? max(0, (int)$m['value_id']) : 0;
+            $key = $groupId . '/' . $valueId;
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
             $ins->execute([$itemId, $groupId, $valueId]);
         }
         return true;
@@ -3619,6 +4472,452 @@ class Item
     }
 
     /**
+     * Variants of an item in the shape the WMS form needs.
+     * type 'models': one or more model rows (is_model = 1). A model without sizes (only_model = 1) carries
+     * code, price and stock itself and has no rows; a model with sizes has one row per size.
+     * type 'simple': one buyable row without a model.
+     *
+     * @return array{type: string, simple: array{id: int, price: string, stock: int},
+     *     models: list<array{id: int, name: string, pic: string, only_model: int, code: string, price: string,
+     *     stock: int, rows: list<array{id: int, size: string, code: string, price: string, stock: int}>}>}
+     */
+    public function getItemVariantsForEdit_CC(int $itemId): array
+    {
+        $stmt = $this->db_obj->prepare(
+            'SELECT id, model_id, is_model, only_model, name, code, size, price, instock, pic_name
+             FROM item_variants
+             WHERE item_id = :item_id AND unvisible = 0
+             ORDER BY id'
+        );
+        $stmt->execute([':item_id' => $itemId]);
+
+        $models = [];
+        $children = [];
+        $simple = ['id' => 0, 'price' => '', 'stock' => 0];
+        $simpleFound = false;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if ((int)$r['is_model'] === 1) {
+                $only = (int)$r['only_model'] === 1;
+                $models[(int)$r['id']] = [
+                    'id'         => (int)$r['id'],
+                    'name'       => (string)$r['name'],
+                    'pic'        => (string)($r['pic_name'] ?? ''),
+                    'only_model' => $only ? 1 : 0,
+                    'code'       => $only ? (string)$r['code'] : '',
+                    'price'      => $only ? number_format((float)$r['price'], 2, '.', '') : '',
+                    'stock'      => $only ? (int)$r['instock'] : 0,
+                    'rows'       => [],
+                ];
+            } elseif ($r['model_id'] !== null) {
+                $children[(int)$r['model_id']][] = [
+                    'id'    => (int)$r['id'],
+                    'size'  => (string)($r['size'] ?? ''),
+                    'code'  => (string)$r['code'],
+                    'price' => number_format((float)$r['price'], 2, '.', ''),
+                    'stock' => (int)$r['instock'],
+                ];
+            } elseif (!$simpleFound) {
+                $simpleFound = true;
+                $simple = [
+                    'id'    => (int)$r['id'],
+                    'price' => number_format((float)$r['price'], 2, '.', ''),
+                    'stock' => (int)$r['instock'],
+                ];
+            }
+        }
+
+        foreach ($models as $mid => &$m) {
+            $m['rows'] = $children[$mid] ?? [];
+        }
+        unset($m);
+
+        return [
+            'type'   => $models !== [] ? 'models' : 'simple',
+            'simple' => $simple,
+            'models' => array_values($models),
+        ];
+    }
+
+    /**
+     * Saves the variants of an item from the WMS form (new item and edit use the same code).
+     * Call it inside a transaction. POST keys:
+     *   variant_type  'simple' | 'models'
+     *   simple_id, simple_price, simple_stock                      (simple)
+     *   models[k][id|name|pic], models[k][rows][j][id|size|code|price|stock]   (models)
+     * A model has models[k][has_sizes] = 0|1; without sizes it is one row (only_model = 1) and the code, price
+     * and stock are models[k][code|price|stock]; with sizes they are in models[k][rows][j]. The type of an
+     * already saved model cannot be changed.
+     * Rows that are not in the form any more are hidden (unvisible = 1), never deleted, because orders may
+     * point to them. Afterwards items_main.ready and the item prices are recalculated.
+     *
+     * The picture of a model is posted either as the name of an already stored picture, or as "new:N" = the
+     * N-th file of the additional_pics upload of this request. Upload the pictures first and pass their
+     * stored names in $newPicNames (saveItemAdditionalPics_CC()['final']): "new:N" becomes the real name.
+     *
+     * @param  array $post  $_POST
+     * @param  array<int,string> $newPicNames  stored file name by position in the upload
+     * @throws InvalidArgumentException with a Bulgarian message when the form data is not valid
+     */
+    public function saveItemVariantsFromPost_CC(
+        int $itemId,
+        string $itemCode,
+        array $post,
+        array $newPicNames = []
+    ): void {
+        $now = date('Y-m-d H:i:s');
+
+        $stmt = $this->db_obj->prepare(
+            'SELECT id, is_model, only_model, model_id FROM item_variants WHERE item_id = :item_id'
+        );
+        $stmt->execute([':item_id' => $itemId]);
+        $existing = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $existing[(int)$r['id']] = $r;
+        }
+        $keep = [];
+
+        if (($post['variant_type'] ?? 'simple') === 'models') {
+            $models = $this->parseVariantModels_CC((array)($post['models'] ?? []));
+            foreach ($models as &$mPic) {
+                if ($mPic['pic'] !== null && str_starts_with($mPic['pic'], 'new:')) {
+                    $pos = (int)substr($mPic['pic'], 4);
+                    if (!isset($newPicNames[$pos])) {
+                        throw new InvalidArgumentException(
+                            "Снимката, избрана за модел \"{$mPic['name']}\", не е качена "
+                            . '(проверете размера, размерите в пиксели и формата ѝ).'
+                        );
+                    }
+                    $mPic['pic'] = $newPicNames[$pos];
+                }
+                if ($mPic['pic'] !== null && mb_strlen($mPic['pic']) > 60) {
+                    throw new InvalidArgumentException(
+                        "Името на снимката на модел \"{$mPic['name']}\" е по-дълго от 60 символа."
+                    );
+                }
+            }
+            unset($mPic);
+            foreach ($models as $m) {
+                $modelId = ($m['id'] > 0 && isset($existing[$m['id']]) && (int)$existing[$m['id']]['is_model'] === 1)
+                    ? $m['id'] : 0;
+
+                // only_model never changes after the row is saved: hide the model and enter it again instead
+                if ($modelId > 0 && (int)$existing[$modelId]['only_model'] !== ($m['only_model'] ? 1 : 0)) {
+                    throw new InvalidArgumentException(
+                        "Моделът \"{$m['name']}\" е записан "
+                        . ((int)$existing[$modelId]['only_model'] === 1 ? 'без размери' : 'с размери')
+                        . ' и това не може да се променя. Изтрийте модела и го въведете наново.'
+                    );
+                }
+
+                if ($m['only_model']) {
+                    // A model without sizes: one row with its own code, price and stock, never any children
+                    $params = [
+                        ':name'  => $m['name'],
+                        ':code'  => $m['code'],
+                        ':price' => $m['price'],
+                        ':stock' => $m['stock'],
+                        ':pic'   => $m['pic'],
+                        ':now'   => $now,
+                    ];
+                    if ($modelId > 0) {
+                        $params[':id'] = $modelId;
+                        $this->db_obj->prepare(
+                            'UPDATE item_variants
+                             SET name = :name, code = :code, price = :price, instock = :stock, pic_name = :pic,
+                                 unvisible = 0, update_time = :now
+                             WHERE id = :id'
+                        )->execute($params);
+                    } else {
+                        $params[':item_id'] = $itemId;
+                        $this->db_obj->prepare(
+                            'INSERT INTO item_variants
+                                (item_id, name, code, price, instock, pic_name, time, unvisible, is_default,
+                                 is_model, only_model)
+                             VALUES (:item_id, :name, :code, :price, :stock, :pic, :now, 0, 0, 1, 1)'
+                        )->execute($params);
+                        $modelId = (int)$this->db_obj->lastInsertId();
+                    }
+                    $keep[$modelId] = true;
+                    continue;
+                }
+
+                if ($modelId > 0) {
+                    $this->db_obj->prepare(
+                        'UPDATE item_variants SET name = :name, pic_name = :pic, unvisible = 0, update_time = :now
+                         WHERE id = :id'
+                    )->execute([':name' => $m['name'], ':pic' => $m['pic'], ':now' => $now, ':id' => $modelId]);
+                } else {
+                    $this->db_obj->prepare(
+                        "INSERT INTO item_variants
+                            (item_id, name, code, price, instock, pic_name, time, unvisible, is_default, is_model)
+                         VALUES (:item_id, :name, '', 0, 0, :pic, :now, 0, 0, 1)"
+                    )->execute([':item_id' => $itemId, ':name' => $m['name'], ':pic' => $m['pic'], ':now' => $now]);
+                    $modelId = (int)$this->db_obj->lastInsertId();
+                }
+                $keep[$modelId] = true;
+
+                foreach ($m['rows'] as $row) {
+                    $params = [
+                        ':model_id' => $modelId,
+                        ':name'     => $m['name'],
+                        ':code'     => $row['code'],
+                        ':size'     => $row['size'] !== '' ? $row['size'] : null,
+                        ':price'    => $row['price'],
+                        ':stock'    => $row['stock'],
+                        ':pic'      => $m['pic'],
+                        ':now'      => $now,
+                    ];
+                    if ($row['id'] > 0 && isset($existing[$row['id']]) && (int)$existing[$row['id']]['is_model'] === 0) {
+                        $params[':id'] = $row['id'];
+                        $this->db_obj->prepare(
+                            'UPDATE item_variants
+                             SET model_id = :model_id, name = :name, code = :code, size = :size, price = :price,
+                                 instock = :stock, pic_name = :pic, is_default = 0, unvisible = 0, update_time = :now
+                             WHERE id = :id'
+                        )->execute($params);
+                        $keep[$row['id']] = true;
+                    } else {
+                        $params[':item_id'] = $itemId;
+                        $this->db_obj->prepare(
+                            'INSERT INTO item_variants
+                                (item_id, model_id, name, code, size, price, instock, pic_name, time, unvisible,
+                                 is_default, is_model)
+                             VALUES (:item_id, :model_id, :name, :code, :size, :price, :stock, :pic, :now, 0, 0, 0)'
+                        )->execute($params);
+                        $keep[(int)$this->db_obj->lastInsertId()] = true;
+                    }
+                }
+            }
+        } else {
+            $price = $this->parseVariantPrice_CC((string)($post['simple_price'] ?? ''), 'Цена');
+            $stock = $this->parseVariantStock_CC((string)($post['simple_stock'] ?? '0'), 'Количество');
+            if (mb_strlen($itemCode) > 35) {
+                throw new InvalidArgumentException('Кодът на стоката е по-дълъг от 35 символа.');
+            }
+
+            // The single row of a simple item: the posted one, else any row without a model
+            $rowId = (int)($post['simple_id'] ?? 0);
+            if (!isset($existing[$rowId]) || (int)$existing[$rowId]['is_model'] !== 0 || $existing[$rowId]['model_id'] !== null) {
+                $rowId = 0;
+                foreach ($existing as $id => $r) {
+                    if ((int)$r['is_model'] === 0 && $r['model_id'] === null) {
+                        $rowId = $id;
+                        break;
+                    }
+                }
+            }
+            $params = [
+                ':code'  => $itemCode,
+                ':price' => $price,
+                ':stock' => $stock,
+                ':now'   => $now,
+            ];
+            if ($rowId > 0) {
+                $params[':id'] = $rowId;
+                $this->db_obj->prepare(
+                    "UPDATE item_variants
+                     SET name = '', code = :code, size = NULL, price = :price, instock = :stock, pic_name = NULL,
+                         is_default = 1, unvisible = 0, update_time = :now
+                     WHERE id = :id"
+                )->execute($params);
+                $keep[$rowId] = true;
+            } else {
+                $params[':item_id'] = $itemId;
+                $this->db_obj->prepare(
+                    "INSERT INTO item_variants
+                        (item_id, name, code, size, price, instock, time, unvisible, is_default, is_model)
+                     VALUES (:item_id, '', :code, NULL, :price, :stock, :now, 0, 1, 0)"
+                )->execute($params);
+                $keep[(int)$this->db_obj->lastInsertId()] = true;
+            }
+        }
+
+        // Everything else of this item leaves the shop (hidden, not deleted)
+        $hide = $this->db_obj->prepare('UPDATE item_variants SET unvisible = 1, update_time = :now WHERE id = :id');
+        foreach ($existing as $id => $r) {
+            if (!isset($keep[$id])) {
+                $hide->execute([':now' => $now, ':id' => $id]);
+            }
+        }
+
+        $this->recalcItemFromVariants_CC($itemId);
+    }
+
+    /**
+     * Validates and normalises the models part of the variants form.
+     *
+     * @param  array $rawModels $_POST['models']
+     * @return list<array{id: int, name: string, pic: ?string, only_model: bool, code?: string, price?: string,
+     *     stock?: int, rows: list<array{id: int, size: string, code: string, price: string, stock: int}>}>
+     * @throws InvalidArgumentException
+     */
+    private function parseVariantModels_CC(array $rawModels): array
+    {
+        $models = [];
+        $modelNames = [];
+        $codes = [];
+
+        foreach ($rawModels as $rawModel) {
+            if (!is_array($rawModel)) {
+                continue;
+            }
+            $name = trim((string)($rawModel['name'] ?? ''));
+            $pic  = trim((string)($rawModel['pic'] ?? ''));
+            if ($name === '') {
+                throw new InvalidArgumentException('Всеки модел трябва да има име.');
+            }
+            if (mb_strlen($name) > 30) {
+                throw new InvalidArgumentException("Името на модела \"{$name}\" е по-дълго от 30 символа.");
+            }
+            if (mb_strlen($pic) > 60) {
+                throw new InvalidArgumentException("Името на снимката на модел \"{$name}\" е по-дълго от 60 символа.");
+            }
+            $nameKey = mb_strtolower($name);
+            if (isset($modelNames[$nameKey])) {
+                throw new InvalidArgumentException("Моделът \"{$name}\" е въведен два пъти.");
+            }
+            $modelNames[$nameKey] = true;
+
+            // A model without sizes: the code, price and stock belong to the model itself
+            if ((string)($rawModel['has_sizes'] ?? '1') !== '1') {
+                $code = trim((string)($rawModel['code'] ?? ''));
+                $label = "модел \"{$name}\"";
+                if ($code === '') {
+                    throw new InvalidArgumentException("Липсва код за {$label}.");
+                }
+                if (mb_strlen($code) > 35) {
+                    throw new InvalidArgumentException("Кодът \"{$code}\" е по-дълъг от 35 символа.");
+                }
+                if (isset($codes[mb_strtolower($code)])) {
+                    throw new InvalidArgumentException("Кодът \"{$code}\" се повтаря в стоката.");
+                }
+                $codes[mb_strtolower($code)] = true;
+
+                $models[] = [
+                    'id'         => (int)($rawModel['id'] ?? 0),
+                    'name'       => $name,
+                    'pic'        => $pic !== '' ? $pic : null,
+                    'only_model' => true,
+                    'code'       => $code,
+                    'price'      => $this->parseVariantPrice_CC((string)($rawModel['price'] ?? ''), "Цена за {$label}"),
+                    'stock'      => $this->parseVariantStock_CC((string)($rawModel['stock'] ?? '0'), "Наличност за {$label}"),
+                    'rows'       => [],
+                ];
+                continue;
+            }
+
+            $rows = [];
+            $sizes = [];
+            foreach ((array)($rawModel['rows'] ?? []) as $rawRow) {
+                if (!is_array($rawRow)) {
+                    continue;
+                }
+                $size  = trim((string)($rawRow['size'] ?? ''));
+                $code  = trim((string)($rawRow['code'] ?? ''));
+                $label = "модел \"{$name}\"" . ($size !== '' ? ", размер \"{$size}\"" : '');
+                if ($code === '') {
+                    throw new InvalidArgumentException("Липсва код за {$label}.");
+                }
+                if (mb_strlen($code) > 35) {
+                    throw new InvalidArgumentException("Кодът \"{$code}\" е по-дълъг от 35 символа.");
+                }
+                if (mb_strlen($size) > 10) {
+                    throw new InvalidArgumentException("Размерът \"{$size}\" е по-дълъг от 10 символа.");
+                }
+                if (isset($codes[mb_strtolower($code)])) {
+                    throw new InvalidArgumentException("Кодът \"{$code}\" се повтаря в стоката.");
+                }
+                $codes[mb_strtolower($code)] = true;
+                if (isset($sizes[mb_strtolower($size)])) {
+                    throw new InvalidArgumentException("Размерът \"{$size}\" на модел \"{$name}\" е въведен два пъти.");
+                }
+                $sizes[mb_strtolower($size)] = true;
+
+                $rows[] = [
+                    'id'    => (int)($rawRow['id'] ?? 0),
+                    'size'  => $size,
+                    'code'  => $code,
+                    'price' => $this->parseVariantPrice_CC((string)($rawRow['price'] ?? ''), "Цена за {$label}"),
+                    'stock' => $this->parseVariantStock_CC((string)($rawRow['stock'] ?? '0'), "Наличност за {$label}"),
+                ];
+            }
+            if ($rows === []) {
+                throw new InvalidArgumentException("Моделът \"{$name}\" няма нито един ред (размер или код).");
+            }
+            if (count($rows) > 1 && isset($sizes[''])) {
+                throw new InvalidArgumentException("Моделът \"{$name}\" има няколко реда, но един от тях е без размер.");
+            }
+
+            $models[] = [
+                'id'         => (int)($rawModel['id'] ?? 0),
+                'name'       => $name,
+                'pic'        => $pic !== '' ? $pic : null,
+                'only_model' => false,
+                'rows'       => $rows,
+            ];
+        }
+
+        if ($models === []) {
+            throw new InvalidArgumentException('Добавете поне един модел или изберете "Проста стока".');
+        }
+        return $models;
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function parseVariantPrice_CC(string $value, string $label): string
+    {
+        $value = str_replace(',', '.', trim($value));
+        if ($value === '' || !is_numeric($value) || (float)$value < 0 || (float)$value > 9999.99) {
+            throw new InvalidArgumentException("{$label}: въведете цена между 0 и 9999.99.");
+        }
+        return number_format((float)$value, 2, '.', '');
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function parseVariantStock_CC(string $value, string $label): int
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return 0;
+        }
+        if (!ctype_digit($value) || (int)$value > 32000) {
+            throw new InvalidArgumentException("{$label}: въведете цяло число между 0 и 32000.");
+        }
+        return (int)$value;
+    }
+
+    /**
+     * Keeps the item-level numbers in step with its variants: items_main.ready = stock of all visible
+     * buyable rows (is_model = 0 or only_model = 1), item_translations.price = the lowest positive price of
+     * those rows.
+     */
+    public function recalcItemFromVariants_CC(int $itemId): void
+    {
+        $this->db_obj->prepare(
+            'UPDATE items_main
+             SET ready = (SELECT COALESCE(SUM(instock), 0) FROM item_variants
+                          WHERE item_id = :variants_item_id AND (is_model = 0 OR only_model = 1)
+                            AND unvisible = 0)
+             WHERE id = :item_id'
+        )->execute([':variants_item_id' => $itemId, ':item_id' => $itemId]);
+
+        $stmt = $this->db_obj->prepare(
+            'SELECT MIN(price) FROM item_variants
+             WHERE item_id = :item_id AND (is_model = 0 OR only_model = 1) AND unvisible = 0 AND price > 0'
+        );
+        $stmt->execute([':item_id' => $itemId]);
+        $min = $stmt->fetchColumn();
+        if ($min !== false && $min !== null) {
+            $this->db_obj->prepare('UPDATE item_translations SET price = :price WHERE item_id = :item_id')
+                ->execute([':price' => $min, ':item_id' => $itemId]);
+        }
+    }
+
+    /**
      * Get full item data for the WMS edit form.
      * Returns main info + BG and EN translations + file names + videos + filter value ids.
      *
@@ -3629,7 +4928,7 @@ class Item
     {
         // Main row
         $stmt = $this->db_obj->prepare(
-            "SELECT id, code, category, brand, ready, position, unvisible
+            "SELECT id, code, category, brand, ready, preorder_date, position, unvisible
              FROM items_main WHERE id = ?"
         );
         $stmt->execute([$id]);
@@ -3729,12 +5028,14 @@ class Item
      * @param  int   $itemId
      * @param  array $files   Normalised $_FILES sub-array, e.g. $_FILES['additional_pics']
      *                        Must be in the PHP multi-upload format (each key is an array).
-     * @return array{saved:int, errors:string[]}
+     * @return array{saved:int, errors:string[], final:array<int,string>}  final = stored file name by position
      */
     public function saveItemAdditionalPics_CC(int $itemId, array $files): array
     {
         $saved  = 0;
         $errors = [];
+        // Final stored file name by position in the upload (position i = $files['name'][i]); rejected files are missing
+        $final  = [];
 
         // Fetch all filenames already stored for this item to guarantee uniqueness
         $stmt = $this->db_obj->prepare(
@@ -3813,10 +5114,11 @@ class Item
 
             $existingNames[$finalName] = true;
             $batchNames[$finalName]    = true;
+            $final[$i]                 = $finalName;
             $saved++;
         }
 
-        return ['saved' => $saved, 'errors' => $errors];
+        return ['saved' => $saved, 'errors' => $errors, 'final' => $final];
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -3946,19 +5248,375 @@ class Item
         return array_slice($results, 0, $limit);
     }
 
+    // ══════════════════════════════════════════════════════════════════════════
+    // BRAND MANAGEMENT (_CC methods)
+    // ══════════════════════════════════════════════════════════════════════════
+
     /**
-     * All active, non-deleted carousel slides for a language, ordered by sort_order.
+     * All active brands ordered by name.
+     * Does NOT select blob columns (logo_content, catalog_content).
+     *
+     * @return array<int, array{id:int, name:string, slug:string, link:string, logo_name:string}>
+     */
+    public function getAllBrands_CC(): array
+    {
+        $stmt = $this->db_obj->prepare(
+            "SELECT id, name, slug, link, logo_name
+             FROM brands
+             WHERE del = 0
+             ORDER BY ID DESC"
+        );
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Single active brand by ID.
+     *
+     * @return array{id:int, name:string, slug:string, link:string, logo_name:string}|null
+     */
+    public function getBrandById_CC(int $id): ?array
+    {
+        $stmt = $this->db_obj->prepare(
+            "SELECT id, name, slug, link, logo_name
+             FROM brands
+             WHERE id = ? AND del = 0
+             LIMIT 1"
+        );
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * Build a URL-safe slug from any string.
+     * Strips non-ASCII, lowercases, collapses spaces/hyphens.
+     */
+    public function generateBrandSlug_CC(string $name): string
+    {
+        $slug = mb_strtolower($name, 'UTF-8');
+        $slug = preg_replace('/[^a-z0-9\s-]/i', '', $slug) ?? '';
+        $slug = trim(preg_replace('/[\s-]+/', '-', $slug) ?? '', '-');
+        return $slug !== '' ? $slug : 'brand';
+    }
+
+    /**
+     * Return a slug that does not already exist in the brands table.
+     * Appends -2, -3 … until unique.
+     */
+    public function uniqueBrandSlug_CC(string $base, ?int $excludeId = null): string
+    {
+        $slug = $base;
+        $i    = 2;
+        while (true) {
+            $stmt = $this->db_obj->prepare(
+                "SELECT id FROM brands WHERE slug = ? AND id != ? LIMIT 1"
+            );
+            $stmt->execute([$slug, $excludeId ?? 0]);
+            if (!$stmt->fetch()) {
+                break;
+            }
+            $slug = $base . '-' . $i++;
+        }
+        return $slug;
+    }
+
+    /**
+     * Insert a new brand row. Logo columns are set to empty — call updateBrandLogo_CC after upload.
+     *
+     * @return int|false  New brand ID on success, false on failure.
+     */
+    public function insertBrand_CC(string $name, string $slug, string $link): int|false
+    {
+        $stmt = $this->db_obj->prepare(
+            "INSERT INTO brands (name, slug, link, logo_name, logo_type, logo_size, catalog_name, catalog_type, catalog_size)
+             VALUES (?, ?, ?, '', '', 0, '', '', 0)"
+        );
+        if (!$stmt->execute([$name, $slug, $link])) {
+            return false;
+        }
+        return (int)$this->db_obj->lastInsertId();
+    }
+
+    /**
+     * Update brand name, slug and website link.
+     */
+    public function updateBrand_CC(int $id, string $name, string $slug, string $link): bool
+    {
+        $stmt = $this->db_obj->prepare(
+            "UPDATE brands SET name = ?, slug = ?, link = ? WHERE id = ?"
+        );
+        return $stmt->execute([$name, $slug, $link, $id]);
+    }
+
+    /**
+     * Update logo metadata columns after a successful file upload.
+     */
+    public function updateBrandLogo_CC(int $id, string $logoName, string $logoType, int $logoSize): bool
+    {
+        $stmt = $this->db_obj->prepare(
+            "UPDATE brands SET logo_name = ?, logo_type = ?, logo_size = ? WHERE id = ?"
+        );
+        return $stmt->execute([$logoName, $logoType, $logoSize, $id]);
+    }
+
+    /**
+     * Soft-delete a brand (sets del = 1).
+     */
+    public function softDeleteBrand_CC(int $id): bool
+    {
+        $stmt = $this->db_obj->prepare("UPDATE brands SET del = 1 WHERE id = ?");
+        return $stmt->execute([$id]);
+    }
+
+    /**
+     * Resize an uploaded image to max $maxWidth px (preserving aspect ratio)
+     * and save it as WebP at $destPath.
+     *
+     * Supports JPEG, PNG, GIF, WEBP source formats (not SVG).
+     * WebP quality is fixed at 85.
+     *
+     * @param string $tmpPath   Uploaded temp file path (from $_FILES['x']['tmp_name'])
+     * @param string $destPath  Full destination path including filename (must end in .webp)
+     * @param int    $maxWidth  Maximum output width in pixels
+     * @return bool             True on success
+     */
+    public function resizeAndConvertToWebp_CC(string $tmpPath, string $destPath, int $maxWidth = 100): bool
+    {
+        $info = @getimagesize($tmpPath);
+        if ($info === false) {
+            return false;
+        }
+
+        [$origWidth, $origHeight, $type] = $info;
+
+        $src = match ($type) {
+            IMAGETYPE_JPEG => @imagecreatefromjpeg($tmpPath),
+            IMAGETYPE_PNG  => @imagecreatefrompng($tmpPath),
+            IMAGETYPE_GIF  => @imagecreatefromgif($tmpPath),
+            IMAGETYPE_WEBP => @imagecreatefromwebp($tmpPath),
+            default        => false,
+        };
+
+        if ($src === false) {
+            return false;
+        }
+
+        // Calculate target dimensions maintaining aspect ratio
+        if ($origWidth > $maxWidth) {
+            $newWidth  = $maxWidth;
+            $newHeight = (int)round($origHeight * ($maxWidth / $origWidth));
+        } else {
+            $newWidth  = $origWidth;
+            $newHeight = $origHeight;
+        }
+
+        $dest = imagecreatetruecolor($newWidth, $newHeight);
+        if ($dest === false) {
+            imagedestroy($src);
+            return false;
+        }
+
+        // Preserve transparency (PNG/GIF sources)
+        imagealphablending($dest, false);
+        imagesavealpha($dest, true);
+
+        imagecopyresampled($dest, $src, 0, 0, 0, 0, $newWidth, $newHeight, $origWidth, $origHeight);
+
+        $ok = imagewebp($dest, $destPath, 95);
+
+        imagedestroy($src);
+        imagedestroy($dest);
+
+        return $ok;
+    }
+
+    // ── Carousel slides ────────────────────────────────────────────────────────
+
+    /**
+     * Convert an image to WebP at full original resolution (no resize).
+     * Used for large carousel images (min 1920×600 px).
+     * If the source is already WebP, the file is copied directly.
+     */
+    public function convertImageToWebp_CC(string $tmpPath, string $destPath, int $quality = 90): bool
+    {
+        $info = @getimagesize($tmpPath);
+        if ($info === false) {
+            return false;
+        }
+
+        [, , $type] = $info;
+
+        if ($type === IMAGETYPE_WEBP) {
+            return copy($tmpPath, $destPath);
+        }
+
+        $src = match ($type) {
+            IMAGETYPE_JPEG => @imagecreatefromjpeg($tmpPath),
+            IMAGETYPE_PNG  => @imagecreatefrompng($tmpPath),
+            IMAGETYPE_GIF  => @imagecreatefromgif($tmpPath),
+            default        => false,
+        };
+
+        if ($src === false) {
+            return false;
+        }
+
+        $ok = imagewebp($src, $destPath, $quality);
+        imagedestroy($src);
+        return $ok;
+    }
+
+    /**
+     * All non-deleted carousel slides for a language, ordered by sort_order.
      */
     public function getAllCarouselSlides_CC(string $lang): array
     {
         $stmt = $this->db_obj->prepare(
             'SELECT id, lang, image, main_text, second_text, items_url, sort_order, is_active, created_at
              FROM carousel_pictures
-             WHERE lang = ? AND del = 0 AND is_active = 1
+             WHERE lang = ? AND del = 0 AND is_active=1
              ORDER BY sort_order ASC, id ASC'
         );
         $stmt->execute([$lang]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Single non-deleted carousel slide by ID.
+     */
+    public function getCarouselSlideById_CC(int $id): ?array
+    {
+        $stmt = $this->db_obj->prepare(
+            'SELECT id, lang, image, main_text, second_text, items_url, sort_order, is_active
+             FROM carousel_pictures
+             WHERE id = ? AND del = 0'
+        );
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * Count non-deleted carousel slides for a language.
+     * Pass $excludeId to skip the current slide (used on edit page).
+     */
+    public function countCarouselSlides_CC(string $lang, ?int $excludeId = null): int
+    {
+        if ($excludeId !== null) {
+            $stmt = $this->db_obj->prepare(
+                'SELECT COUNT(*) FROM carousel_pictures WHERE lang = ? AND del = 0 AND id != ?'
+            );
+            $stmt->execute([$lang, $excludeId]);
+        } else {
+            $stmt = $this->db_obj->prepare(
+                'SELECT COUNT(*) FROM carousel_pictures WHERE lang = ? AND del = 0'
+            );
+            $stmt->execute([$lang]);
+        }
+        return (int)$stmt->fetchColumn();
+    }
+
+    /**
+     * Shift sort_order +1 for all non-deleted slides in $lang with sort_order >= $fromSortOrder.
+     * Pass $excludeId to skip the slide being repositioned.
+     * Used when inserting or moving a slide to an earlier position.
+     */
+    public function shiftCarouselSortOrder_CC(string $lang, int $fromSortOrder, ?int $excludeId = null): void
+    {
+        if ($excludeId !== null) {
+            $stmt = $this->db_obj->prepare(
+                'UPDATE carousel_pictures
+                 SET sort_order = sort_order + 1
+                 WHERE lang = ? AND del = 0 AND sort_order >= ? AND id != ?'
+            );
+            $stmt->execute([$lang, $fromSortOrder, $excludeId]);
+        } else {
+            $stmt = $this->db_obj->prepare(
+                'UPDATE carousel_pictures
+                 SET sort_order = sort_order + 1
+                 WHERE lang = ? AND del = 0 AND sort_order >= ?'
+            );
+            $stmt->execute([$lang, $fromSortOrder]);
+        }
+    }
+
+    /**
+     * Shift sort_order -1 for slides in the range ($fromSortOrder, $toSortOrder].
+     * Used when moving a slide to a later position (fills the gap left behind).
+     */
+    public function shiftCarouselSortOrderDown_CC(string $lang, int $fromSortOrder, int $toSortOrder, int $excludeId): void
+    {
+        $stmt = $this->db_obj->prepare(
+            'UPDATE carousel_pictures
+             SET sort_order = sort_order - 1
+             WHERE lang = ? AND del = 0 AND sort_order > ? AND sort_order <= ? AND id != ?'
+        );
+        $stmt->execute([$lang, $fromSortOrder, $toSortOrder, $excludeId]);
+    }
+
+    /**
+     * Insert a new carousel slide row. Returns the new auto-increment ID or false on failure.
+     * Pass an empty string for $image — update it via updateCarouselImage_CC after file processing.
+     */
+    public function insertCarouselSlide_CC(
+        string $lang,
+        string $image,
+        string $mainText,
+        string $secondText,
+        string $itemsUrl,
+        int $sortOrder,
+        int $isActive
+    ): int|false {
+        $stmt = $this->db_obj->prepare(
+            'INSERT INTO carousel_pictures (lang, image, main_text, second_text, items_url, sort_order, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        if (!$stmt->execute([$lang, $image, $mainText, $secondText, $itemsUrl, $sortOrder, $isActive])) {
+            return false;
+        }
+        return (int)$this->db_obj->lastInsertId();
+    }
+
+    /**
+     * Update text/order/status fields of an existing carousel slide.
+     */
+    public function updateCarouselSlide_CC(
+        int $id,
+        string $mainText,
+        string $secondText,
+        string $itemsUrl,
+        int $sortOrder,
+        int $isActive
+    ): bool {
+        $stmt = $this->db_obj->prepare(
+            'UPDATE carousel_pictures
+             SET main_text = ?, second_text = ?, items_url = ?, sort_order = ?, is_active = ?
+             WHERE id = ? AND del = 0'
+        );
+        return $stmt->execute([$mainText, $secondText, $itemsUrl, $sortOrder, $isActive, $id]);
+    }
+
+    /**
+     * Update the image filename column for a carousel slide.
+     */
+    public function updateCarouselImage_CC(int $id, string $image): bool
+    {
+        $stmt = $this->db_obj->prepare(
+            'UPDATE carousel_pictures SET image = ? WHERE id = ? AND del = 0'
+        );
+        return $stmt->execute([$image, $id]);
+    }
+
+    /**
+     * Soft-delete a carousel slide (sets del = 1).
+     */
+    public function softDeleteCarouselSlide_CC(int $id): bool
+    {
+        $stmt = $this->db_obj->prepare(
+            'UPDATE carousel_pictures SET del = 1 WHERE id = ?'
+        );
+        return $stmt->execute([$id]);
     }
 
 }

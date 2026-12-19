@@ -1,25 +1,29 @@
 # Project Rules
-- The core idea of the project: Make new version of the website StayAliveShop.com, which is an online store for knives, axes, machetes, and related products. I have implemented a new HTML design and refactored parts of the PHP backend, including classes and methods, while still reusing some of the existing code. The product data is taken from the old version of the site, using the existing database and its structure and item  pictures.
-- This is BUlgarian version of site
-- Now i make two nw version one StayAliveShop.com  (or domain StayAliveShop.eu) for international users and market in English, and another StayAliveShop.bg in Bulgarian for Bulgarian market. Two version have same design, and same php code but in diferent project. This is internationl English project. 
-- Language: PHP 8.3
-- Database: MySQL 5.2.1
-- Coding standard: PSR-12
-- Always use PDO for database queries
-- Comments in English
-- Use prepared statements for all database interactions
-- Use a Bootstrap 5.3 for CSS help
-- Use a Mobile-First aproach. It is importtant public site to be goog visible on mobile phones.
-- The project have two main directories 'documents' and 'src'. 
-- In 'documents' are all describing documents - how work a code, code standarts, describe html and ccs basic rules and main classes. Some texts are in Bulgarian, some in English.
-- In 'src' folder are source code - scripts , php, html and css.
-- Html with CSS+Bootstrap 5.3  Model for all pages is  src/index1.html
-- PHP Page building model is script src/item.php
-- Every php page have a header.php and footer.php included
-- Every separated php file is in <main role="main"> </main>  header.php add header and footer.php add footer of generated html page.
-- Every page must have a <?php include("incl-warning.php"); ?> in <main role="main">
-- Every page which have a JavaScript code must have on the end $include_footer_js=<<<'JS'  ... - with JavaScript code here. 
-- Use namespaces and autoloading, all my require_once __DIR__ . '/settings17/incl.php';
-- In src/WMS directory is administrative part of the project, only accessible for admin users
-- When you create a new methods on class , or class, name of the method or name of the class to be finisch with "_CC" from Claude code
-- Before each task, read documents/SYSTEM_SUMMARY.md
+
+## The project
+- StayAliveShop.bg is the **Bulgarian** online store for knives, axes, machetes and related products, for the Bulgarian market.
+- It has a sister project, the international English store StayAliveShop.eu (`D:\PhpstormProjects\StayAliveShop`). Same design and same PHP code, separate projects.
+- The English project is ahead. Its code is being ported here step by step. It is **read only** from this work: never change files there.
+- **All texts the visitor or customer sees are in Bulgarian** (pages, forms, error messages, JavaScript messages, e-mails).
+- **One shared database** `stayaliveshopint` for both sites. The language is selected by `SITE_LANG = 'bg'` (`settings17/incfp.php`). A schema change affects both sites.
+
+## Porting rules
+- Work in steps. Before a step, show the plan file by file and wait for approval. The user verifies each step before the next one.
+- PhpStorm uploads every change under `src/` to the live server at once. Order the changes so the site does not break in between.
+- Keep what is specific to this site: the Bulgarian texts and the .bg logo.
+- Progress is written in `documents/SYSTEM_SUMMARY.md`. Read it before each task. The full technical documentation is in the `documents` folder of the English project.
+- Never `git commit` or `git push`: the user does it.
+
+## Code
+- PHP 8.3, MySQL, PSR-12, comments in English.
+- PDO only, always prepared statements.
+- Bootstrap 5.3, mobile first.
+- **No Composer.** All classes are loaded by the `spl_autoload_register()` map in `settings17/bootstrap.php`. A new library is copied into `src/Vendor/` and gets one line in `$autoloadMap`.
+- Every page starts with `require_once __DIR__ . '/settings17/incl.php';` and includes `header.php` and `footer.php`.
+- Page content is inside `<main role="main">`, wrapped in `<div class="container-xl item-main">`, and starts with the breadcrumb (`Начало` first, the current page last and active).
+- `incl-warning.php` is only for product and category pages, not for utility pages (registration, login, cart, checkout, account).
+- JavaScript of a page goes in `$include_footer_js = <<<'JS' ... JS;`.
+- Page model: `src/item.php`. HTML model: `src/index1.html`.
+- New classes and methods written by Claude Code end with `_CC`.
+- OOP: constructor with `private readonly PDO`; loading methods fill `$this` and return bool; a `requireLoaded()` guard; no static factories without asking; KISS and DRY.
+- The administrative part (`WMS`) is in the English project.

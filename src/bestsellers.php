@@ -9,13 +9,15 @@ $totalItems = $item->countAllBestsellersItems_CC();
 $items      = $item->getAllBestsellersItems_CC(ITEMS_PER_PAGE, $offset);
 $totalPages = (int)ceil($totalItems / ITEMS_PER_PAGE);
 $page       = min($page, max(1, $totalPages));
+// Items without variants get a working "Add to basket"; the others open their page.
+$simpleVariants = $item->getSimpleVariantIds_CC(array_column($items, 'id'));
 
 $pageTitle      = 'Най-продавани';
 $og_title       = $pageTitle . ' — StayAliveShop';
 $og_type        = 'website';
 $og_url         = 'https://' . $_SERVER['HTTP_HOST'] . '/bestsellers';
-$og_img         = 'https://stayaliveshop.eu/img/logo.png';
-$og_description = 'Browse our best selling products at StayAliveShop — knives, axes, survival gear and more.';
+$og_img         = OG_IMAGE;
+$og_description = 'Най-продаваните продукти в StayAliveShop — ножове, брадви, оборудване за оцеляване и още.';
 
 $pgHref = static function (int $p): string {
     return '/bestsellers' . ($p > 1 ? '?page=' . $p : '');
@@ -82,7 +84,9 @@ require_once __DIR__ . '/header.php';
                                 <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
                                     <div class="mb-auto">
                                         <div class="mb-2">от <span class="company-name-link"><?= $ciBrand ?></span></div>
-                                        <?php if ($ci['ready'] > 0): ?>
+                                        <?php if ($ci['preorder_date'] !== null): ?>
+                                            <div class="text-success mb-1">Предварителна поръчка &middot; <?= (new DateTimeImmutable($ci['preorder_date']))->format('d.m.Y') ?></div>
+                                            <?php elseif ($ci['ready'] > 0): ?>
                                             <div class="text-success mb-1">В наличност</div>
                                         <?php else: ?>
                                             <div class="text-danger mb-1">Не е налично</div>
@@ -91,15 +95,12 @@ require_once __DIR__ . '/header.php';
                                             € <?= $ciPrice ?>
                                         </div>
                                     </div>
-                                    <div>
-                                        <?php if ($ci['ready'] > 0): ?>
-                                            <button class="btn btn-warning rounded-pill text-nowrap item-button"
-                                                    title="Добави в количката">
-                                                Добави в количката
-                                            </button>
-                                        <?php endif; ?>
-                                    </div>
                                 </div>
+                            </div>
+                            <div class="card-basket-wrap">
+                                <?php if ($ci['ready'] > 0 || $ci['preorder_date'] !== null): ?>
+                                    <?php $basketPreorder = $ci['preorder_date'] !== null; $basketItemId = (int) $ci['id']; $basketUrl = $ciUrl; include __DIR__ . '/incl-add-to-basket.php'; ?>
+                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
@@ -124,7 +125,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page > 1 ? htmlspecialchars($pgHref($page - 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Previous">&laquo; Предишна</a>
+                               aria-label="Предишна">&laquo; Предишна</a>
                         </li>
 
                         <?php if ($rangeStart > 1): ?>
@@ -158,7 +159,7 @@ require_once __DIR__ . '/header.php';
                         <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
                             <a class="page-link"
                                href="<?= $page < $totalPages ? htmlspecialchars($pgHref($page + 1), ENT_QUOTES) : '#' ?>"
-                               aria-label="Next">Следваща &raquo;</a>
+                               aria-label="Следваща">Следваща &raquo;</a>
                         </li>
 
                     </ul>

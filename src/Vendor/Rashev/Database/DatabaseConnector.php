@@ -29,9 +29,9 @@ class DatabaseConnector
     {
         try {
             # MySQL with PDO_MYSQL
-            $db = new PDO("mysql:host=$this->db_host;dbname=$this->db_name", $this->db_user, $this->db_pass);
+            $db = new PDO("mysql:host=$this->db_host;dbname=$this->db_name;charset=utf8mb4", $this->db_user, $this->db_pass);
             $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-            $db -> exec("set names utf8");
+            $db -> exec("set names utf8mb4");
             return  $db;
 
         }

@@ -7,7 +7,7 @@ require_once __DIR__ . '/settings17/incl.php';
 
 $stories = $item->getAllObjectStories_CC();
 
-$og_title       = 'Stories — StayAliveShop';
+$og_title       = 'Статии — StayAliveShop';
 $og_type        = 'website';
 $og_url         = 'https://' . $_SERVER['HTTP_HOST'] . '/stories';
 $og_description = 'Articles, guides and stories from StayAliveShop — survival, knives, outdoor and tactical gear.';
@@ -46,15 +46,15 @@ function firstSentences(string $text, int $count = 5): string
         <!-- Breadcrumb -->
         <nav aria-label="breadcrumb" class="mb-3">
             <ol class="breadcrumb fs-md">
-                <li class="breadcrumb-item"><a href="/">Home</a></li>
-                <li class="breadcrumb-item active" aria-current="page">Stories</li>
+                <li class="breadcrumb-item"><a href="/">Начало</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Статии</li>
             </ol>
         </nav>
 
-        <h1>Stories</h1>
+        <h1>Статии</h1>
 
         <?php if (empty($stories)): ?>
-            <p>No articles found.</p>
+            <p>Няма намерени статии.</p>
         <?php else: ?>
 
             <?php foreach ($stories as $s):

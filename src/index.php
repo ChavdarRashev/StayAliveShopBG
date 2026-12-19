@@ -16,6 +16,23 @@ if ($_routeRaw !== '') {
 
     $item = new Item($DBconnector);
 
+    // Temporary, while the code is being ported: a page that is not in the .bg project yet
+    // answers 404 instead of a fatal error. It switches off by itself when the file is added.
+    $_pageFiles = [
+        'preorder' => 'preorder.php', 'register' => 'register.php', 'login' => 'login.php',
+        'logout' => 'logout.php', 'profile' => 'profile.php', 'my-tickets' => 'my_tickets.php',
+        'wishlist' => 'wishlist.php', 'cart' => 'cart.php', 'checkout' => 'checkout.php',
+        'orders' => 'orders.php', 'addresses' => 'addresses.php', 'order-result' => 'order-result.php',
+        'forgot-password' => 'forgot-password.php',
+        'reset-password' => 'reset-password.php', 'verify-email' => 'verify-email.php',
+        'brand' => 'brand.php',
+    ];
+    if (isset($_pageFiles[$seg1]) && !is_file(__DIR__ . '/' . $_pageFiles[$seg1])) {
+        http_response_code(404);
+        require __DIR__ . '/404.php';
+        exit();
+    }
+
     if ($seg2 === null) {
         // ── One-segment URL (/knives  or  /faq) ───────────────────────────
 
@@ -30,6 +47,12 @@ if ($_routeRaw !== '') {
         // 2. Featured products page — all recommended items across all categories
         if ($seg1 === 'featured') {
             require __DIR__ . '/featured.php';
+            exit();
+        }
+
+        // 2a. Pre-order page — all items with a pre-order date (today or later)
+        if ($seg1 === 'preorder') {
+            require __DIR__ . '/preorder.php';
             exit();
         }
 
@@ -57,6 +80,89 @@ if ($_routeRaw !== '') {
             exit();
         }
 
+        // 5b. Customer registration page
+        if ($seg1 === 'register') {
+            require __DIR__ . '/register.php';
+            exit();
+        }
+
+        // 5c. Login page (no-JS fallback — the header dropdown normally handles this via AJAX)
+        if ($seg1 === 'login') {
+            require __DIR__ . '/login.php';
+            exit();
+        }
+
+        // 5d. Logout action — clears the session and redirects home
+        if ($seg1 === 'logout') {
+            require __DIR__ . '/logout.php';
+            exit();
+        }
+
+        // 5d2. Customer profile page (logged-in customers only)
+        if ($seg1 === 'profile') {
+            require __DIR__ . '/profile.php';
+            exit();
+        }
+
+        // 5d3. The customer's own support tickets (logged-in customers only)
+        if ($seg1 === 'my-tickets') {
+            require __DIR__ . '/my_tickets.php';
+            exit();
+        }
+
+        // 5d3a. The customer's wishlist (guests see a "registered customers only" message)
+        if ($seg1 === 'wishlist') {
+            require __DIR__ . '/wishlist.php';
+            exit();
+        }
+
+        // 5d3b. The shopping basket (guests and customers; found by the cart cookie)
+        if ($seg1 === 'cart') {
+            require __DIR__ . '/cart.php';
+            exit();
+        }
+
+        // 5d3c. Checkout (guests and customers)
+        if ($seg1 === 'checkout') {
+            require __DIR__ . '/checkout.php';
+            exit();
+        }
+
+        // 5d3c1. My Orders: the list of the orders of the logged-in customer
+        if ($seg1 === 'orders') {
+            require __DIR__ . '/orders.php';
+            exit();
+        }
+
+        // 5d3c2. My Addresses: the delivery addresses of the logged-in customer
+        if ($seg1 === 'addresses') {
+            require __DIR__ . '/addresses.php';
+            exit();
+        }
+
+        // 5d3d. The page the buyer returns to after the payment (?o=<number>&t=<token>)
+        if ($seg1 === 'order-result') {
+            require __DIR__ . '/order-result.php';
+            exit();
+        }
+
+        // 5d4. Forgotten password: request a reset link, then choose a new password (?token=...)
+        if ($seg1 === 'forgot-password') {
+            require __DIR__ . '/forgot-password.php';
+            exit();
+        }
+
+        if ($seg1 === 'reset-password') {
+            require __DIR__ . '/reset-password.php';
+            exit();
+        }
+
+        // 5e. E-mail verification link (?token=...)
+        if ($seg1 === 'verify-email') {
+            require __DIR__ . '/verify-email.php';
+            exit();
+        }
+
         // 6. Check if it is a static CMS page stored in the object table
         $pageData = $item->getObjectPageBySlug_CC($seg1);
         if ($pageData !== null) {
@@ -71,6 +177,18 @@ if ($_routeRaw !== '') {
 
     } elseif ($seg3 === null) {
         // ── Two-segment URL (/stories/slug  or  /knives/mora-companion) ───
+
+        // /brand/<brand-slug> — every product of one brand, all categories
+        if ($seg1 === 'brand') {
+            $brandData = $item->getBrandBySlug_CC($seg2);
+            if ($brandData !== null) {
+                require __DIR__ . '/brand.php';
+                exit();
+            }
+            http_response_code(404);
+            require __DIR__ . '/404.php';
+            exit();
+        }
 
         if ($seg1 === 'stories') {
             $storyData = $item->getObjectStoryBySlug_CC($seg2);
@@ -92,6 +210,20 @@ if ($_routeRaw !== '') {
                 require __DIR__ . '/item.php';
                 exit();
             }
+
+            // /category/group-slug — a filter group WITHOUT values (e.g. Облекло → Rain Gear): the items in that group
+            $filterGroup = $item->getFilterGroupBySlug_CC((int)$categoryData['id'], $seg2);
+            if ($filterGroup !== null && $item->getFilterValuesByGroupId_CC((int)$filterGroup['id']) === []) {
+                $filterContext = [
+                    'mode'  => 'group',
+                    'seg2'  => $seg2,
+                    'seg3'  => '',
+                    'group' => $filterGroup,
+                ];
+                require __DIR__ . '/category.php';
+                exit();
+            }
+
         }
 
         // Nothing matched
@@ -127,7 +259,7 @@ if ($_routeRaw !== '') {
 
                         // price and shop groups use special query logic
                         // Use 'code' (stable internal key) not 'slug' (translatable URL segment)
-                        if ($filterGroup['slug'] === 'price') {
+                        if ($filterGroup['code'] === 'price') {
                             // Parse slug: '50-100' → [50, 100], '200-plus' → [200, null]
                             $priceParts = explode('-', $seg3, 2);
                             $priceMin   = (float)$priceParts[0];
@@ -177,19 +309,28 @@ if ($_routeRaw !== '') {
 // ── End Router — _url absent means homepage ────────────────────────────────
 
 // OG meta tags for homepage
-$og_title       = 'StayAliveShop - Online Survivor Shop';
+$og_title       = OG_TITLE;
 $og_type        = 'website';
-$og_url         = 'https://stayaliveshop.eu/';
-$og_img         = 'https://stayaliveshop.eu/img/logo.png';
-$og_description = 'StayAliveShop - knives, axes, machetes, survival tools, camping gear and EDC essentials.';
+$og_url         = SITE_BASE_URL . '/';
+$og_img         = OG_IMAGE;
+$og_description = OG_DESCRIPTION;
 
 // Load data from DB
 $item = new Item($DBconnector);
 
 $carouselSlides  = $item->getAllCarouselSlides_CC(SITE_LANG);
-$featuredItems   = $item->getSpecialItem_CC(4);
 $newItems        = $item->getNewItem_CC(6);
 $bestsellerItems = $item->getBestsellersItem_CC(6);
+// The nearest two items on pre-order for the "Preorder Available" block (the block is not shown without any)
+$preorderItems = $item->getPreorderItems_CC(2, 0);
+// With the pre-order block: 4 featured items, 2 per row. Without it the featured items use the full
+// width: 6 items, 3 per row.
+$featuredItems = $item->getSpecialItem_CC($preorderItems !== [] ? 4 : 6);
+// Items without variants get a working "Add to basket"; the others open their page.
+$simpleVariants = $item->getSimpleVariantIds_CC(array_merge(
+    array_column($featuredItems, 'id'),
+    array_column($preorderItems, 'id')
+));
 
 header('Content-Type: text/html; charset=UTF-8');
 require_once __DIR__ . '/header.php';
@@ -209,7 +350,7 @@ require_once __DIR__ . '/header.php';
                             data-bs-target="#carouselExampleIndicators"
                             data-bs-slide-to="<?= $idx ?>"
                             <?= $idx === 0 ? 'class="active" aria-current="true"' : '' ?>
-                            aria-label="Slide <?= $idx + 1 ?>"></button>
+                            aria-label="Слайд <?= $idx + 1 ?>"></button>
                 <?php endforeach; ?>
             </div>
 
@@ -253,14 +394,14 @@ require_once __DIR__ . '/header.php';
             <button class="carousel-control-prev" type="button"
                     data-bs-target="#carouselExampleIndicators" data-bs-slide="prev">
                 <span class="custom-arrow">&#x276E;</span>
-                <span class="visually-hidden">Previous</span>
+                <span class="visually-hidden">Предишен</span>
             </button>
 
             <!-- Next button -->
             <button class="carousel-control-next" type="button"
                     data-bs-target="#carouselExampleIndicators" data-bs-slide="next">
                 <span class="custom-arrow">&#x276F;</span>
-                <span class="visually-hidden">Next</span>
+                <span class="visually-hidden">Следващ</span>
             </button>
 
         </div>
@@ -273,7 +414,7 @@ require_once __DIR__ . '/header.php';
         <div class="row">
 
             <!-- COL LEFT: Featured Products (8 columns) -->
-            <div class="col-xl-8">
+            <div class="<?= $preorderItems !== [] ? 'col-xl-8' : 'col-12' ?>">
                 <h1>Препоръчани продукти</h1>
                 <div class="row g-4">
 
@@ -285,7 +426,7 @@ require_once __DIR__ . '/header.php';
                         $fpPrice = number_format($fp['price'], 2);
                         $fpPic   = htmlspecialchars("/items_pic/{$fp['id']}/{$fp['pic']}", ENT_QUOTES, 'UTF-8');
                         ?>
-                        <div class="col-md-6 d-flex">
+                        <div class="<?= $preorderItems !== [] ? 'col-md-6' : 'col-md-6 col-xl-4' ?> d-flex">
                             <div class="border p-3 d-flex flex-column w-100 rounded-3">
                                 <div class="fw-bold text-start mb-2">
                                     <a href="<?= $fpUrl ?>" class="item-name-link"><?= $fpName ?></a>
@@ -297,21 +438,21 @@ require_once __DIR__ . '/header.php';
                                     <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
                                         <div class="mb-auto">
                                             <div class="mb-2">от <span class="company-name-link"><?= $fpBrand ?></span></div>
-                                            <?php if ($fp['ready'] > 0): ?>
+                                            <?php if ($fp['preorder_date'] !== null): ?>
+                                                <div class="text-success mb-1">Предварителна поръчка &middot; <?= (new DateTimeImmutable($fp['preorder_date']))->format('d.m.Y') ?></div>
+                                                <?php elseif ($fp['ready'] > 0): ?>
                                                 <div class="text-success mb-1">В наличност</div>
                                             <?php else: ?>
                                                 <div class="text-danger mb-1">Не е налично</div>
                                             <?php endif; ?>
                                             <div class="price-main-page rounded-1 px-2 py-1 d-inline-block mb-4">€ <?= $fpPrice ?></div>
                                         </div>
-                                        <div>
-                                            <?php if ($fp['ready'] > 0): ?>
-                                                <button class="btn btn-warning rounded-pill text-nowrap item-button" title="Добави в количката">
-                                                    Добави в количката
-                                                </button>
-                                            <?php endif; ?>
-                                        </div>
                                     </div>
+                                </div>
+                                <div class="card-basket-wrap">
+                                    <?php if ($fp['ready'] > 0 || $fp['preorder_date'] !== null): ?>
+                                        <?php $basketPreorder = $fp['preorder_date'] !== null; $basketItemId = (int) $fp['id']; $basketUrl = $fpUrl; include __DIR__ . '/incl-add-to-basket.php'; ?>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </div>
@@ -325,65 +466,51 @@ require_once __DIR__ . '/header.php';
 
             </div>
 
-            <!-- COL RIGHT: Preorder Available (4 columns) — static data -->
+            <?php if ($preorderItems !== []): ?>
+            <!-- COL RIGHT: Preorder Available (4 columns) — items with a pre-order date today or later; no items = no block -->
             <div class="col-xl-4 d-flex flex-column">
                 <h1>Предварителна поръчка</h1>
                 <div class="preorder rounded-3 p-2 h-100 d-flex flex-column">
 
-                    <div class="p-2 d-flex flex-column w-100">
-                        <div class="text-start mb-2">
-                            <div class="fw-bold">
-                                <a href="Kershaw-6106-Bel-Air-DuraLock-CPM-MagnaCut-Working-Stonewashed-Clip-Point-Blade-Green-Canvas-Micarta" class="item-name-link">Kershaw 6106 Bel Air DuraLock CPM-MagnaCut Working Stonewashed Clip Point Blade Green Canvas Micarta</a>
+                    <?php foreach ($preorderItems as $poIdx => $po): ?>
+                        <?php
+                        $poName  = htmlspecialchars($po['name'], ENT_QUOTES, 'UTF-8');
+                        $poBrand = htmlspecialchars($po['brand'], ENT_QUOTES, 'UTF-8');
+                        $poUrl   = htmlspecialchars('/' . rawurlencode($po['category_name']) . '/' . $po['url'], ENT_QUOTES, 'UTF-8');
+                        $poPrice = number_format($po['price'], 2);
+                        $poPic   = htmlspecialchars("/items_pic/{$po['id']}/{$po['pic']}", ENT_QUOTES, 'UTF-8');
+                        ?>
+                        <div class="p-2 d-flex flex-column w-100<?= $poIdx > 0 ? ' mt-5' : '' ?>">
+                            <div class="text-start mb-2">
+                                <div class="fw-bold">
+                                    <a href="<?= $poUrl ?>" class="item-name-link"><?= $poName ?></a>
+                                </div>
+                                <div class="text-success my-1 preorder-text">Очаква се след <?= (new DateTimeImmutable($po['preorder_date']))->format('d.m.Y') ?></div>
                             </div>
-                            <div class="text-success my-1 preorder-text">Налично от 1 ноември</div>
-                        </div>
-                        <div class="d-flex align-items-start flex-grow-1">
-                            <a href="Kershaw-6106-Bel-Air-DuraLock-CPM-MagnaCut-Working-Stonewashed-Clip-Point-Blade-Green-Canvas-Micarta">
-                                <img src="/items_pic/3807/kershaw-Bel-Air-DuraLock-6106_m.jpg" class="border img-fluid pic-item-featured" alt="Kershaw 6106 Bel Air DuraLock">
-                            </a>
-                            <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
-                                <div class="mb-auto">
-                                    <div class="mb-2">от <span class="company-name-link">Kershaw</span></div>
-                                    <div class="price-main-page rounded-1 px-2 py-1 d-inline-block mb-4">€ 212.34</div>
-                                </div>
-                                <div>
-                                    <button class="btn btn-warning rounded-pill text-nowrap item-button" title="Добави в количката">
-                                        Добави в количката
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="p-2 d-flex flex-column w-100 mt-5">
-                        <div class="fw-bold text-start mb-2">
-                            <a href="KELLY-KETTLE-Ultimate-Scout-Kit" class="item-name-link">KELLY KETTLE Ultimate Scout Kit.</a>
-                        </div>
-                        <div class="text-success mb-2 preorder-text">Налично от 25 декември</div>
-                        <div class="d-flex align-items-start flex-grow-1">
-                            <a href="KELLY-KETTLE-Ultimate-Scout-Kit">
-                                <img src="/items_pic/2372/SKM.jpg" class="border img-fluid pic-item-featured" alt="KELLY KETTLE Ultimate Scout Kit">
-                            </a>
-                            <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
-                                <div>
-                                    <div class="mb-2">от <span class="company-name-link">Kelly Kettle</span></div>
-                                    <div class="price-main-page rounded-1 px-2 py-1 d-inline-block mb-4">€ 123.00</div>
-                                </div>
-                                <div class="mb-auto">
-                                    <button class="btn btn-warning rounded-pill text-nowrap item-button" title="Добави в количката">
-                                        Добави в количката
-                                    </button>
+                            <div class="d-flex align-items-start flex-grow-1">
+                                <a href="<?= $poUrl ?>">
+                                    <img src="<?= $poPic ?>" class="border img-fluid pic-item-featured" alt="<?= $poName ?>">
+                                </a>
+                                <div class="justify-content-between ms-3 d-flex flex-column h-100 flex-grow-1">
+                                    <div class="mb-auto">
+                                        <div class="mb-2">от <span class="company-name-link"><?= $poBrand ?></span></div>
+                                        <div class="price-main-page rounded-1 px-2 py-1 d-inline-block mb-4">€ <?= $poPrice ?></div>
+                                    </div>
                                 </div>
                             </div>
+                            <div class="card-basket-wrap">
+                                <?php $basketPreorder = true; $basketItemId = (int) $po['id']; $basketUrl = $poUrl; include __DIR__ . '/incl-add-to-basket.php'; ?>
+                            </div>
                         </div>
-                    </div>
+                    <?php endforeach; ?>
 
                     <div class="text-end mt-auto me-2 mb-2">
-                        <a class="preorder-more-link" href="/preorder">Още продукти — очаквайте скоро</a>
+                        <a class="preorder-more-link" href="/preorder">Още продукти за предварителна поръчка</a>
                     </div>
 
                 </div>
             </div>
+            <?php endif; ?>
 
         </div>
     </div>
@@ -400,7 +527,7 @@ require_once __DIR__ . '/header.php';
                     <p>Един от нашите топ партньори е <strong>Cold Steel</strong> — легендарна американска марка, известна с иновациите си в дизайна на ножове и заключващи системи. От 1980 г. Cold Steel задава стандарта за здравина, острота и надеждност.</p>
                     <p>С гордост представяме тяхната <strong>колекция ножове за 2025 г.</strong>, включваща изключителни модели като <strong>Recon 1 XL</strong>, <strong>Colossus</strong> и ново издание на иконичната <strong>Espada</strong>. Изработени от премиум стомани като <strong>CTS-XHP</strong> и <strong>S35VN</strong>, подкрепени от водещата в бранша <strong>Tri-Ad Lock</strong> система, тези остриета предлагат изключителна здравина и елегантно майсторство.</p>
                     <p>Качеството говори само за себе си — убедете се лично.</p>
-                    <p><a href="list.php?id=5" class="btn btn-outline-primary mt-2 news-button-default">Разгледайте новата колекция Cold Steel</a></p>
+                    <p><a href="/brand/cold-steel" class="btn btn-outline-primary mt-2 news-button-default">Разгледайте новата колекция Cold Steel</a></p>
                 </div>
             </div>
 
@@ -422,7 +549,7 @@ require_once __DIR__ . '/header.php';
                     <p><strong>StayAliveShop</strong> предлага пълна гама надеждно сигнализиращо оборудване — от компактни EDC инструменти до професионални устройства. Каквато и да е вашата мисия, имаме всичко нужно, за да бъдете забелязани.</p>
                     <p><em>Не рискувайте. Добавете сигнализиращи инструменти към комплекта си за оцеляване — защото да бъдеш намерен започва с това да бъдеш видян.</em></p>
                     <p>
-                        <a href="list.php?id=44" class="btn btn-outline-danger mt-2 news-button-signal">
+                        <a href="/signalizaciya" class="btn btn-outline-danger mt-2 news-button-signal">
                             Разгледайте нашата колекция за сигнализиране
                         </a>
                     </p>
@@ -544,7 +671,7 @@ require_once __DIR__ . '/header.php';
                             </p>
                         </div>
                         <div class="mt-auto">
-                            <a href="stories/ekstraktor-pompa-za-izsmukvane-na-otrova-komplekt-za-izvlichane-na-otrova" class="btn custom-readmore mt-2 w-100">Прочети повече</a>
+                            <a href="/stories/ekstraktor-pompa-za-izsmukvane-na-otrova-komplekt-za-izvlichane-na-otrova" class="btn custom-readmore mt-2 w-100">Прочети повече</a>
                         </div>
                     </div>
                 </div>

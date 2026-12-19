@@ -31,14 +31,13 @@
             <div class="col-md-4 mb-3 mb-md-0">
                 <p class="fw-bold mb-2">ОБСЛУЖВАНЕ НА КЛИЕНТИ</p>
                 <ul class="list-unstyled">
-                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>" class="text-decoration-none">Как да купя / Връщане</a></li>
-                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>" class="text-decoration-none">Доставка</a></li>
-                    <li class="pt-1"><a href="/<?= SITE_LANG === 'en' ? 'legal-information' : 'pravna-informatsiya' ?>" class="text-decoration-none">Условия и правила</a></li>
+                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'how-to-buy' : 'kak-da-kupya' ?>" class="text-decoration-none">Как да купя / Връщане / Доставка</a></li>
+                    <li class="py-1"><a href="/<?= SITE_LANG === 'en' ? 'legal-information' : 'pravna-informatsiya' ?>" class="text-decoration-none">Условия и правила</a></li>
+                    <li class="pt-1"><a href="/support.php" class="text-decoration-none">Контакти</a></li>
                 </ul>
                 <p class="fw-bold mb-2 mt-4">НОВИНИ И СТАТИИ</p>
                 <ul class="list-unstyled">
-                    <li class="py-1"><a href="news.php" class="text-decoration-none">Новини</a></li>
-                    <li class="pt-1"><a href="story_all.php" class="text-decoration-none">Статии</a></li>
+                    <li class="pt-1"><a href="/stories" class="text-decoration-none">Статии</a></li>
                     <li class="pt-1"><a href="/newarrivals" class="text-decoration-none">Нови продукти</a></li>
                 </ul>
             </div>
@@ -46,10 +45,10 @@
                 <p class="fw-bold mb-2">ЗА НАС</p>
                 <ul class="list-unstyled">
                     <li class="pb-1"><a href="/<?= SITE_LANG === 'en' ? 'about-us' : 'za-nas' ?>" class="text-decoration-none">За нас</a></li>
-                    <li class="pb-1"><a href="licenses.php" class="text-decoration-none">Лицензи</a></li>
                 </ul>
                 <p class="fw-bold mb-2 mt-4">КОНТАКТИ</p>
                 <div>КАДКО ООД, 9000 Варна, България, ул. "Битоля" 4</div>
+                <div class="mt-1"><a href="/support.php" class="text-decoration-none">Пишете ни</a></div>
                 <p class="fw-bold mb-2 mt-4">ТЕЛЕФОННА ПОДДРЪЖКА</p>
                 <div><a href="tel:+359878205033" class="text-decoration-none">+359 878 205 033</a></div>
                 <div class="mt-1">Пон - Пет: 09:00 - 17:30</div>
@@ -175,6 +174,84 @@ On mobile devices, the :hover state may persist after tapping because there's no
     });
 </script>
 
+<!-- Login dropdown: smooth close animation + close button -->
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const toggleEl = document.getElementById("loginDropdownToggle");
+        if (!toggleEl) return;
+
+        const menu = toggleEl.closest(".dropdown").querySelector(".login-dropdown-form");
+        const closeBtn = menu.querySelector(".login-dropdown-close");
+        let closingNow = false;
+
+        // Prevent Bootstrap from destroying Popper (and snapping the panel
+        // back to its un-positioned fallback spot) until our CSS close
+        // animation has actually finished playing.
+        toggleEl.addEventListener("hide.bs.dropdown", function (event) {
+            if (closingNow) {
+                closingNow = false;
+                return;
+            }
+            event.preventDefault();
+            menu.classList.add("closing");
+            setTimeout(function () {
+                closingNow = true;
+                bootstrap.Dropdown.getInstance(toggleEl).hide();
+            }, 800);
+        });
+
+        toggleEl.addEventListener("hidden.bs.dropdown", function () {
+            menu.classList.remove("closing");
+        });
+
+        closeBtn.addEventListener("click", function () {
+            bootstrap.Dropdown.getInstance(toggleEl).hide();
+        });
+
+        // AJAX login — stays on the current page, no full reload.
+        const errorBox = menu.querySelector(".login-dropdown-error");
+
+        menu.addEventListener("submit", function (event) {
+            event.preventDefault();
+
+            fetch("/login_ajax.php", {
+                method: "POST",
+                body: new FormData(menu),
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+            })
+                .then(function (res) { return res.json(); })
+                .then(function (data) {
+                    if (data.success) {
+                        errorBox.hidden = true;
+
+                        // Every successful login reloads the whole page, so the header, the basket,
+                        // the addresses and everything else is drawn by the server for the customer.
+                        // A plain GET of the same address (a POST page is not sent again).
+                        window.location.replace(window.location.pathname + window.location.search);
+                    } else {
+                        errorBox.textContent = data.message;
+                        errorBox.hidden = false;
+                    }
+                })
+                .catch(function () {
+                    errorBox.textContent = "Нещо се обърка. Моля, опитайте отново.";
+                    errorBox.hidden = false;
+                });
+        });
+
+        // Other pages' "Log in" links/buttons (register.php, verify-email.php, ...)
+        // open this same header dropdown instead of navigating to /login.
+        document.querySelectorAll(".js-open-login").forEach(function (el) {
+            el.addEventListener("click", function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                toggleEl.scrollIntoView({ behavior: "smooth", block: "center" });
+                bootstrap.Dropdown.getOrCreateInstance(toggleEl).show();
+            });
+        });
+    });
+</script>
+
 <!-- Tab logic -->
 <script>
     $(function () {
@@ -241,6 +318,112 @@ On mobile devices, the :hover state may persist after tapping because there's no
             });
         }
     });
+</script>
+
+<!-- "Add to basket" buttons of the catalog cards (items without variants): one handler for all pages -->
+<script>
+    document.addEventListener("click", function (event) {
+        const btn = event.target.closest(".js-add-to-basket");
+        if (!btn || btn.disabled) { return; }
+
+        const original = btn.textContent;
+        const body = new FormData();
+        body.append("action", btn.dataset.action || "add");
+        body.append("variant_id", btn.dataset.variantId);
+        body.append("quantity", "1");
+        body.append("csrf_token", btn.dataset.csrf);
+
+        btn.disabled = true;
+
+        // A short message on the button itself; errors also stay under it for a few seconds.
+        const finish = function (text, error) {
+            btn.textContent = text;
+            setTimeout(function () { btn.textContent = original; btn.disabled = false; }, error ? 3500 : 1800);
+        };
+
+        fetch("/cart_ajax.php", { method: "POST", body: body, credentials: "same-origin" })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (!data.success) {
+                    finish(data.message, true);
+                    return;
+                }
+                if (data.redirect) { // "Pre-order": straight to checkout
+                    window.location.href = data.redirect;
+                    return;
+                }
+                const count = document.getElementById("header-cart-count");
+                const total = document.getElementById("header-cart-total");
+                if (count) { count.textContent = data.count; }
+                if (total) { total.textContent = data.total; }
+                finish("Добавено ✓", false);
+            })
+            .catch(function () { finish("Моля, опитайте отново", true); });
+    });
+</script>
+
+<!-- Form messages of the browser in Bulgarian (the browser shows them in its own language) -->
+<script>
+(function () {
+    // The text for the first thing that is wrong in the field
+    function message(field) {
+        var v = field.validity;
+        if (v.valueMissing) {
+            if (field.type === "checkbox") { return "Моля, отметнете това поле, за да продължите."; }
+            if (field.type === "radio" || field.tagName === "SELECT") { return "Моля, изберете една от възможностите."; }
+            return "Моля, попълнете това поле.";
+        }
+        if (v.typeMismatch) {
+            return field.type === "email" ? "Моля, въведете валиден имейл адрес." : "Моля, въведете валиден адрес.";
+        }
+        if (v.tooShort) { return "Въведете поне " + field.minLength + " знака (сега са " + field.value.length + ")."; }
+        if (v.tooLong) { return "Въведете най-много " + field.maxLength + " знака."; }
+        if (v.rangeUnderflow) { return "Стойността трябва да е поне " + field.min + "."; }
+        if (v.rangeOverflow) { return "Стойността трябва да е най-много " + field.max + "."; }
+        if (v.badInput) { return "Моля, въведете число."; }
+        if (v.patternMismatch || v.stepMismatch) { return "Моля, въведете стойността в искания вид."; }
+        return "";
+    }
+
+    // Removes only the texts set here; while one is set, the field stays invalid
+    function clear(field) {
+        if (field.dataset && field.dataset.bgMessage) {
+            field.setCustomValidity("");
+            delete field.dataset.bgMessage;
+        }
+    }
+
+    // "invalid" does not bubble: it is caught in the capture phase, just before the balloon is shown
+    document.addEventListener("invalid", function (event) {
+        var field = event.target;
+        clear(field);
+        if (field.validity.customError) { return; } // a page with its own message keeps it
+        var text = message(field);
+        if (text !== "") {
+            field.setCustomValidity(text);
+            field.dataset.bgMessage = "1";
+        }
+    }, true);
+
+    // The customer types or ticks: check again
+    ["input", "change"].forEach(function (type) {
+        document.addEventListener(type, function (event) {
+            var field = event.target;
+            if (field.type === "radio" && field.form) {
+                field.form.querySelectorAll('input[type="radio"]').forEach(clear);
+            }
+            clear(field);
+        }, true);
+    });
+
+    // Also before every send: a script may have filled a field (no "input" event then). Enter in a field clicks the button too.
+    document.addEventListener("click", function (event) {
+        var button = event.target.closest('button, input[type="submit"]');
+        if (button && button.form && button.type === "submit") {
+            Array.prototype.forEach.call(button.form.elements, clear);
+        }
+    }, true);
+})();
 </script>
 
 <!-- End of javascripts for all pages-->

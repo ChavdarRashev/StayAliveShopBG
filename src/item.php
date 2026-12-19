@@ -3,7 +3,6 @@
 require_once __DIR__ . '/settings17/incl.php'; // sets $DBconnector
 
 require_once __DIR__ . '/class/item.php';
-//require_once __DIR__ . '/class/ShoppingCart.php';
 
 
 // Get item URL slug:
@@ -26,17 +25,111 @@ if (empty($info_item) || empty($info_item['id'])) {
     exit();
 }
 
+//var_dump($info_item);
+//exit();
+
 
 
 
 $itemId = (int)($info_item['id'] ?? 0);
+
+// ---- Customer reviews (shared table `reviews`, see review_save.php) ----
+// Everything is wrapped: if the reviews tables are not created yet the product page still works.
+$reviewStats = ['count' => 0, 'average' => 0.0, 'distribution' => [1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0]];
+$reviewTexts = [];
+$reviewCustomer = null;
+$myReview = null;
+$reviewBuyersOnly = true;
+$canReview = false;
+$reviewsReady = false;
+// The models below switch the shared PDO to FETCH_ASSOC; the old item code reads rows by number,
+// so the original modes are restored in "finally".
+$reviewPrevFetchMode = $DBconnector->getAttribute(PDO::ATTR_DEFAULT_FETCH_MODE);
+$reviewPrevErrMode = $DBconnector->getAttribute(PDO::ATTR_ERRMODE);
+try {
+    \Rashev\CommercePHP\Model\Customer::setConnection($DBconnector);
+    \Rashev\CommercePHP\Model\Review::setConnection($DBconnector);
+    $reviewStats = \Rashev\CommercePHP\Model\Review::getStats_CC($itemId);
+    $reviewTexts = \Rashev\CommercePHP\Model\Review::getPublicTexts_CC($itemId, 6);
+    $reviewBuyersOnly = \Rashev\CommercePHP\Model\SystemSetting_CC::reviewsBuyersOnly_CC($DBconnector);
+    $reviewCustomer = \Rashev\CommercePHP\Model\Customer::current();
+    if ($reviewCustomer !== null) {
+        $myReview = \Rashev\CommercePHP\Model\Review::findByCustomerProduct_CC((int) $reviewCustomer->getId(), $itemId);
+        if ($myReview !== null) {
+            $canReview = $myReview->isVisible();
+        } else {
+            $canReview = !$reviewBuyersOnly
+                || \Rashev\CommercePHP\Model\Review::customerHasPurchasedProduct((int) $reviewCustomer->getId(), $itemId);
+        }
+    }
+    $reviewsReady = true;
+} catch (\Throwable $reviewError) {
+    error_log('item.php reviews: ' . $reviewError->getMessage());
+} finally {
+    $DBconnector->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, $reviewPrevFetchMode);
+    $DBconnector->setAttribute(PDO::ATTR_ERRMODE, $reviewPrevErrMode);
+}
+
+// ---- "Deliver to": the default delivery address in Bulgaria of a logged-in customer ----
+$deliverTo = null; // one line: street, postcode city
+if ($reviewCustomer !== null) {
+    $deliveryPrevFetchMode = $DBconnector->getAttribute(PDO::ATTR_DEFAULT_FETCH_MODE);
+    $deliveryPrevErrMode   = $DBconnector->getAttribute(PDO::ATTR_ERRMODE);
+    try {
+        // The default address is the first one (CustomerAddress_CC sorts the default first)
+        foreach ((new \Rashev\CommercePHP\Model\CustomerAddress_CC($DBconnector))
+            ->getByCustomer_CC((int) $reviewCustomer->getId()) as $da) {
+            if ($da['country_code'] === 'BG') {
+                $deliverTo = implode(', ', array_filter([
+                    (string) $da['address_line1'],
+                    trim((string) $da['postcode'] . ' ' . (string) $da['city']),
+                ], static fn (string $part): bool => $part !== ''));
+                break;
+            }
+        }
+    } catch (\Throwable $deliveryError) {
+        error_log('item.php delivery: ' . $deliveryError->getMessage());
+        $deliverTo = null;
+    } finally {
+        $DBconnector->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, $deliveryPrevFetchMode);
+        $DBconnector->setAttribute(PDO::ATTR_ERRMODE, $deliveryPrevErrMode);
+    }
+}
+
+$reviewFlash = $_SESSION['review_flash'] ?? null;
+unset($_SESSION['review_flash']);
+$rvE = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+$rvStars = static function (int $n): string {
+    $html = '';
+    for ($i = 1; $i <= 5; $i++) {
+        $html .= '<span class="' . ($i <= $n ? 'text-warning' : 'text-secondary') . '">★</span>';
+    }
+
+    return $html;
+};
+
+// Review texts: this site shows the translation in its own language (text_bg); the original
+// stays available under "show original". Reviews written in this language, without a translation,
+// or with a translation equal to the original show the original only.
+$rvSiteLang = 'bg';
+$rvLangNames = array ( 'bg' => 'български', 'en' => 'английски', 'de' => 'немски', 'fr' => 'френски', 'it' => 'италиански', 'es' => 'испански', 'ro' => 'румънски', 'el' => 'гръцки', 'nl' => 'нидерландски', 'pl' => 'полски', 'ru' => 'руски', 'cs' => 'чешки', 'hu' => 'унгарски', 'sr' => 'сръбски', 'tr' => 'турски', 'pt' => 'португалски', 'uk' => 'украински', 'sv' => 'шведски', 'da' => 'датски', 'fi' => 'финландски', 'no' => 'норвежки', 'hr' => 'хърватски', 'sk' => 'словашки', 'sl' => 'словенски', );
+$rvView = static function (array $rv) use ($rvSiteLang, $rvLangNames): array {
+    $original = trim((string) $rv['text']);
+    $lang = (string) ($rv['lang'] ?? '');
+    $translated = trim((string) ($rv['text_' . $rvSiteLang] ?? ''));
+    if ($lang === '' || $lang === $rvSiteLang || $translated === '' || $translated === $original) {
+        return ['text' => $original, 'original' => null, 'lang' => $lang, 'from' => null];
+    }
+
+    return ['text' => $translated, 'original' => $original, 'lang' => $lang, 'from' => $rvLangNames[$lang] ?? ''];
+};
 
 // 1) Main picture (NOT present in getItemPic())
 $mainPic = (string)$item->getItemMainPic($itemId);
 $mainPic = trim($mainPic);
 $mainPicBase = $mainPic !== '' ? basename($mainPic) : '';
 // Default main image src
-$main_pic_src = 'https://placehold.co/900x650?text=Main+Image';
+$main_pic_src = 'https://placehold.co/900x650?text=StayAliveShop';
 if ($itemId > 0 && $mainPicBase !== '') {
     $main_pic_src = "/items_pic/{$itemId}/" . rawurlencode($mainPicBase);
 }
@@ -54,23 +147,6 @@ $og_type = "product";
 $og_url = $currentUrl;
 $og_img = $currentSiteUrl.$main_pic_src_esc;
 $og_description = $info_item['seo'];
-
-/*
-// Shopping cart summary (best-effort)
-$cart_total = null;
-if (isset($DBconnector) || isset($DBH)) {
-    $cartConnector = (isset($DBconnector) ? $DBconnector : $DBH);
-    $ShoppingCart = new ShoppingCart($cartConnector, $db_tables);
-    // $cart_id might come from session/cookie in legacy system; keep optional
-    $cart_id = $_SESSION['cart_id'] ?? null;
-    try {
-        $cart_total = $ShoppingCart->return_now_total($cart_id);
-    } catch (Throwable $e) {
-        $cart_total = null; // not critical
-    }
-}
-*/
-
 
 // Navigation (breadcrumb) — language-aware via getCategoryById_CC()
 $categoryData_CC  = $item->getCategoryById_CC((int)$info_item['category']);
@@ -134,63 +210,64 @@ $navigation = implode(' » ', $navigation_parts) . ' » ' . htmlspecialchars($in
 
 
 
-// Models and sizes
-$models = $item->getItemModels($info_item['id']);
-$html_models_menu = '';
-$javascript_size = '';
-$model_flag = null;
-$price_first = 0;
-$code_first = '';
-$instock_first = 0;
-$id_first = null;
-$size_s = '';
-if ($models) {
-    $options = [];
-    foreach ($models as $m) {
-        $options[] = sprintf('<option val="%s" price="%s" code="%s" instock="%s" pic_name="%s">%s</option>',
-            htmlspecialchars($m['id'], ENT_QUOTES),
-            htmlspecialchars($m['price'], ENT_QUOTES),
-            htmlspecialchars($m['code'], ENT_QUOTES),
-            htmlspecialchars($m['instock'], ENT_QUOTES),
-            htmlspecialchars($m['pic_name'], ENT_QUOTES),
-            htmlspecialchars($m['name'], ENT_QUOTES)
-        );
-
-        if ($m['price'] === '0.00') {
-            // has sizes
-            $models_second = $item->getItemModelsSecond($m['id']);
-            $temp_s = '';
-            for ($y = 0; $y < count($models_second['id'] ?? []); $y++) {
-                $temp_s .= sprintf('<option i="%s" instock="%s" code="%s" price="%s">%s</option>',
-                    htmlspecialchars($models_second['id'][$y], ENT_QUOTES),
-                    htmlspecialchars($models_second['instock'][$y], ENT_QUOTES),
-                    htmlspecialchars($models_second['code'][$y], ENT_QUOTES),
-                    htmlspecialchars($models_second['price'][$y], ENT_QUOTES),
-                    htmlspecialchars($models_second['size'][$y], ENT_QUOTES)
-                );
-                if ($y === 0 && $price_first === 0) {
-                    $price_first = $models_second['price'][$y];
-                    $code_first = $models_second['code'][$y];
-                    $instock_first = $models_second['instock'][$y];
-                    $id_first = $models_second['id'][$y];
-                    $size_first = $models_second['size'][$y];
-                }
-            }
-            $select = '<select id="code-select" autocomplete="off">' . $temp_s . '</select>';
-            if ($size_s === '') $size_s = $select;
-            $javascript_size .= 'size[' . $m['id'] . '] = "' . addslashes($select) . '";\n';
-        } else {
-            $model_flag = true;
-            if ($price_first === 0) {
-                $price_first = $m['price'];
-                $code_first = $m['code'];
-                $instock_first = $m['instock'];
-                $id_first = $m['id'];
-            }
-        }
+// Models and sizes — variants from item_variants (one row per buyable model/size combination).
+// A product without models or sizes has exactly one default variant (is_default = 1).
+// The first variant that is in stock is preselected; the picker UI is built by JS from $variantsJson.
+$variants = $item->getItemVariants_CC($itemId);
+$variantsData = [];
+$selVariant = null;
+foreach ($variants as $v) {
+    $variantsData[] = [
+        'id'      => $v['id'],
+        'model'   => $v['model_id'],
+        'name'    => $v['name'],
+        'size'    => $v['size'],
+        'code'    => $v['code'],
+        'price'   => $v['price'],
+        'instock' => $v['instock'],
+        'pic'     => $v['pic_name'],
+    ];
+    if ($selVariant === null || ($selVariant['instock'] <= 0 && $v['instock'] > 0)) {
+        $selVariant = $v;
     }
-    $html_models_menu = '<select id="styled-select" autocomplete="off">' . implode('', $options) . '</select>';
 }
+
+// Values shown on first render; without variants (e.g. a new item without rows) fall back to items_main data
+$displayPrice = (float)($info_item['price'] ?? 0);
+$displayCode  = (string)($info_item['code'] ?? '');
+$availQty     = (int)($info_item['ready'] ?? 0);
+if ($selVariant !== null) {
+    $availQty = $selVariant['instock'];
+    if ($selVariant['price'] > 0) {
+        $displayPrice = $selVariant['price'];
+    }
+    if ($selVariant['code'] !== '') {
+        $displayCode = $selVariant['code'];
+    }
+}
+// The availability blocks below read $info_item['ready']: make it the stock of the selected variant
+$info_item['ready'] = $availQty;
+
+// Pre-order (item level): the date is the ONLY rule, stock is not looked at (see Item::activePreorderDate_CC()).
+$preorderDate = $info_item['preorder_date'] ?? null;
+$isPreorder   = $preorderDate !== null;
+$preorderText = $isPreorder ? (new DateTimeImmutable($preorderDate))->format('d.m.Y') : '';
+
+// The picker is shown when there is a choice, or when the only variant has a size
+$hasVariantPicker = count($variants) > 1 || ($selVariant !== null && $selVariant['size'] !== null);
+$variantsJson = json_encode([
+    'selected'      => $selVariant['id'] ?? 0,
+    'fallbackPrice' => (float)($info_item['price'] ?? 0),
+    'fallbackCode'  => (string)($info_item['code'] ?? ''),
+    'preorder'      => $isPreorder,
+    'variants'      => $variantsData,
+], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
+
+// Knife specs + origin — only fetched when category = 1 (Knives)
+$knifeDetails  = $item->getKnifeDetails_CC($itemId, (int)$info_item['category']);
+$knifeSpecs    = $knifeDetails['specs'];
+$knifeSteel    = $knifeDetails['steel'];
+$originCountry = $knifeDetails['origin'];
 
 // Page headers and include new header.php for the new site
 header('Content-Type: text/html; charset=UTF-8');
@@ -208,14 +285,15 @@ require_once __DIR__ . '/header.php';
         </nav>
         </div>
 
-        <!-- ROW 2: Product main info -->
-        <div class="d-flex flex-column flex-lg-row gap-4">
-            <!-- COL 1: Gallery  -->
-            <div class="flex-shrink-0" style="flex: 0 0 488px; max-width: 488px;">
-
-                <div class="d-flex align-items-start gap-2">
-                    <!-- LEFT: vertical thumbnails -->
-                    <div class="d-flex flex-column gap-2" style="width:88px;">
+        <!-- ROW 2: Product main info — responsive layout, block order per
+             breakpoint is controlled by .item-row2 rules in main.css -->
+        <div class="item-row2">
+            <!-- LEFT column: gallery + specs stacked together on ≥768px.
+                 On mobile the wrapper is display:contents, so gallery and specs
+                 are ordered separately as flex items -->
+            <div class="ir2-left">
+            <!-- GALLERY: main image on top, horizontal thumbnails below -->
+            <div class="ir2-gallery">
                         <?php
                         // -------------------------
                         // Items Pictures Gallery
@@ -254,33 +332,12 @@ require_once __DIR__ . '/header.php';
                         }
                         $thumbFiles = $thumbFilesUnique;
                         ?>
-                        <!-- Thumbnails -->
-                        <?php if ($itemId > 0 && count($thumbFiles) > 0): ?>
-                            <div class="d-flex flex-wrap gap-2 mb-3">
-                                <?php foreach ($thumbFiles as $idx => $file): ?>
-                                    <?php
-                                    $src = "/items_pic/{$itemId}/" . rawurlencode($file);
-                                    $srcEsc = htmlspecialchars($src, ENT_QUOTES, 'UTF-8');
-                                    ?>
-                                    <img
-                                            class="img-thumbnail product-thumb border-2 <?= $idx === 0 ? 'border ' : '' ?>"
-                                            src="<?= $srcEsc ?>"
-                                            data-large="<?= $srcEsc ?>"
-                                            alt="<?= htmlspecialchars($escaped_name. ' ' . ($idx + 1), ENT_QUOTES, 'UTF-8') ?>"
-                                            style="width:80px; cursor:pointer;"
-                                    >
-                                <?php endforeach; ?>
-                            </div>
 
 
 
 
-                        <?php endif; ?>
-
-                    </div>
-
-                    <!-- RIGHT: main image -->
-                    <div id="zoomWrap" class="position-relative border rounded" style="width:400px;">
+                    <!-- Main image (desktop/tablet — mobile swipes in the slider below) -->
+                    <div id="zoomWrap" class="position-relative border rounded w-100<?= count($thumbFiles) > 0 ? ' d-none d-md-block' : '' ?>">
                         <div id="mainImageFrame" class="position-relative w-100" style="height:269px;">
                             <img
                                     id="mainProductImage"
@@ -313,49 +370,124 @@ require_once __DIR__ . '/header.php';
                             transition:opacity .08s ease;
                          ">
                     </div>
+                    <?php if ($itemId > 0 && count($thumbFiles) > 0): ?>
+                        <!-- Mobile slider: native scroll-snap = smooth finger swipe (under 768px) -->
+                        <div id="mobileSlider" class="ir2-slider d-md-none border rounded">
+                            <?php foreach ($thumbFiles as $idx => $file): ?>
+                                <?php
+                                $src = "/items_pic/{$itemId}/" . rawurlencode($file);
+                                $srcEsc = htmlspecialchars($src, ENT_QUOTES, 'UTF-8');
+                                ?>
+                                <div class="ir2-slide">
+                                    <img src="<?= $srcEsc ?>"
+                                         alt="<?= htmlspecialchars($escaped_name . ' ' . ($idx + 1), ENT_QUOTES, 'UTF-8') ?>"
+                                         loading="<?= $idx === 0 ? 'eager' : 'lazy' ?>">
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <!-- Thumbnails: one horizontal row with scroll (hidden under 768px) -->
+                        <div class="ir2-thumbs d-none d-md-flex flex-nowrap gap-2 mt-4">
+                            <?php foreach ($thumbFiles as $idx => $file): ?>
+                                <?php
+                                $src = "/items_pic/{$itemId}/" . rawurlencode($file);
+                                $srcEsc = htmlspecialchars($src, ENT_QUOTES, 'UTF-8');
+                                ?>
+                                <img
+                                        class="img-thumbnail product-thumb border-2 <?= $idx === 0 ? 'border ' : '' ?>"
+                                        src="<?= $srcEsc ?>"
+                                        data-large="<?= $srcEsc ?>"
+                                        alt="<?= htmlspecialchars($escaped_name . ' ' . ($idx + 1), ENT_QUOTES, 'UTF-8') ?>"
+                                >
+                            <?php endforeach; ?>
+                        </div>
+
+                        <!-- Dots navigation (mobile only, under 768px) -->
+                        <div class="ir2-dots d-flex d-md-none justify-content-center align-items-center gap-2 mt-3">
+                            <?php foreach ($thumbFiles as $idx => $file): ?>
+                                <button type="button"
+                                        class="ir2-dot<?= $idx === 0 ? ' active' : '' ?>"
+                                        data-index="<?= $idx ?>"
+                                        aria-label="Покажи снимка <?= $idx + 1 ?>"></button>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+
                     <script>
-                        // Item gallery script - hover/click thumbnails to swap main image
+                        // Item gallery script — thumbnails hover/click (desktop),
+                        // dots + finger swipe on main image (mobile < 768px)
                         (function () {
                             const main = document.getElementById('mainProductImage');
                             if (!main) return;
 
-                            const thumbs = document.querySelectorAll('[data-large]');
-                            if (!thumbs.length) return;
+                            const thumbs = Array.from(document.querySelectorAll('.ir2-thumbs [data-large]'));
+                            const dots   = Array.from(document.querySelectorAll('.ir2-dots .ir2-dot'));
+                            const images = thumbs.map(t => t.getAttribute('data-large'));
+                            if (!images.length) return;
 
-                            function setActiveThumb(active) {
-                                thumbs.forEach(t => {
-                                    t.classList.remove('border-secondary');
+                            let current = 0;
+
+                            function show(index) {
+                                // wrap around on swipe past first/last image
+                                if (index < 0) index = images.length - 1;
+                                if (index >= images.length) index = 0;
+                                current = index;
+                                main.src = images[index];
+
+                                thumbs.forEach((t, i) => {
                                     t.classList.add('border'); // normalize
+                                    t.classList.toggle('border-secondary', i === index);
                                 });
+                                dots.forEach((d, i) => d.classList.toggle('active', i === index));
 
-                                active.classList.add('border-secondary');
+                                // Keep the active thumbnail visible inside the scroll row.
+                                // Scroll only the row, horizontally: scrollIntoView() would also scroll the
+                                // whole page up to the thumbnails when a model button below is clicked.
+                                const active = thumbs[index];
+                                const row = active ? active.parentElement : null;
+                                if (row) {
+                                    const a = active.getBoundingClientRect();
+                                    const r = row.getBoundingClientRect();
+                                    if (a.left < r.left) {
+                                        row.scrollLeft -= r.left - a.left;
+                                    } else if (a.right > r.right) {
+                                        row.scrollLeft += a.right - r.right;
+                                    }
+                                }
                             }
 
-                            thumbs.forEach((thumb, index) => {
-
-                                // Hover swap
-                                thumb.addEventListener('mouseenter', () => {
-                                    const large = thumb.getAttribute('data-large');
-                                    if (large) {
-                                        main.src = large;
-                                        setActiveThumb(thumb);
-                                    }
-                                });
-
-                                // Click swap (mobile)
-                                thumb.addEventListener('click', () => {
-                                    const large = thumb.getAttribute('data-large');
-                                    if (large) {
-                                        main.src = large;
-                                        setActiveThumb(thumb);
-                                    }
-                                });
-
-                                // First thumbnail active on load
-                                if (index === 0) {
-                                    setActiveThumb(thumb);
-                                }
+                            thumbs.forEach((thumb, i) => {
+                                thumb.addEventListener('mouseenter', () => show(i)); // hover swap
+                                thumb.addEventListener('click', () => show(i));      // click swap
                             });
+
+                            // Mobile slider: native scroll-snap does the smooth
+                            // finger-follow swiping — here we only sync the dots
+                            const slider = document.getElementById('mobileSlider');
+                            if (slider) {
+                                let scrollTimer = null;
+                                slider.addEventListener('scroll', () => {
+                                    clearTimeout(scrollTimer);
+                                    scrollTimer = setTimeout(() => {
+                                        const i = Math.round(slider.scrollLeft / slider.clientWidth);
+                                        if (i >= 0 && i < images.length && i !== current) {
+                                            show(i);
+                                        }
+                                    }, 60);
+                                }, { passive: true });
+                            }
+
+                            dots.forEach(dot => {
+                                dot.addEventListener('click', () => {
+                                    const i = parseInt(dot.dataset.index, 10);
+                                    if (slider) {
+                                        slider.scrollTo({ left: i * slider.clientWidth, behavior: 'smooth' });
+                                    }
+                                    show(i);
+                                });
+                            });
+
+                            show(0);
                         })();
                     </script>
                     <script>
@@ -651,22 +783,77 @@ require_once __DIR__ . '/header.php';
                             // Run once on load
                             setMaxFrameHeight();
 
-                            // If something changes the thumbnail list dynamically, you can call setMaxFrameHeight() again.
+                            // If something changes the thumbnail list dynam
+                            //
+                            // ically, you can call setMaxFrameHeight() again.
                         })();
                     </script>
                 </div>
 
-            </div>
+                <?php
+                // --- Knife specifications block (category=1 only) ---
+                $specsMap = [
+                    'blade_length_mm'    => ['pic' => 'blade-length.webp',    'label' => 'Дължина на острието', 'unit' => 'мм'],
+                    'cutting_edge_mm'    => ['pic' => 'cutting-edge.webp',    'label' => 'Режещ ръб',           'unit' => 'мм'],
+                    'closed_length_mm'   => ['pic' => 'folded-length.webp',   'label' => 'Дължина сгънат',      'unit' => 'мм'],
+                    'overall_length_mm'  => ['pic' => 'overall-length.webp',  'label' => 'Обща дължина',        'unit' => 'мм'],
+                    'blade_thickness_mm' => ['pic' => 'blade-thickness.webp', 'label' => 'Дебелина на острието', 'unit' => 'мм'],
+                    'weight_g'           => ['pic' => 'weight.webp',          'label' => 'Тегло',               'unit' => 'г'],
+                ];
+                $hasSpecs = $knifeSpecs !== null
+                    && count(array_filter($knifeSpecs, fn($v) => $v !== null)) > 0;
 
-            <!-- COL 2: Title +  manufacturer  + rating + item description-->
-            <div class="flex-grow-1 min-w-0 d-flex flex-column">
-                <!-- Row 1: two columns (title + logo) -->
+                if ($hasSpecs || $knifeSteel !== null || $originCountry !== null):
+                ?>
+                <div class="ir2-specs mt-5 pt-3">
+                    <h3 class="h6 fw-semibold text-uppercase mb-4">Технически характеристики</h3>
 
-                <div class="row g-3 align-items-center">
-                    <div class="col-12">
-                        <h1 class="mb-0 mt-0"><?= $escaped_name ?></h1>
+                    <?php if ($knifeSteel !== null): ?>
+                    <div class="d-flex align-items-center gap-3 mb-3">
+                        <img src="/pictures/knifesPictograms/steel-type.webp" width="280" alt="Стомана на острието">
+                        <div>
+                            <div class="fs-md text-muted">Стомана на острието</div>
+                            <div class="fw-semibold"><?= htmlspecialchars($knifeSteel, ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
                     </div>
+                    <?php endif; ?>
+
+                    <?php foreach ($specsMap as $field => $cfg):
+                        $val = $knifeSpecs[$field] ?? null;
+                        if ($val === null) continue;
+                        $num      = rtrim(rtrim(number_format((float)$val, 2, '.', ''), '0'), '.');
+                        $display  = $num . ' ' . $cfg['unit'];
+                    ?>
+                    <div class="d-flex align-items-center gap-3 mb-3">
+                        <img src="/pictures/knifesPictograms/<?= htmlspecialchars($cfg['pic'], ENT_QUOTES, 'UTF-8') ?>"
+                             width="280"
+                             alt="<?= htmlspecialchars($cfg['label'], ENT_QUOTES, 'UTF-8') ?>">
+                        <div>
+                            <div class="fs-md text-muted"><?= htmlspecialchars($cfg['label'], ENT_QUOTES, 'UTF-8') ?></div>
+                            <div class="fw-semibold"><?= htmlspecialchars($display, ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                    </div>
+                    <?php endforeach; ?>
+
+                    <?php if ($originCountry !== null): ?>
+                    <div class="d-flex align-items-center gap-3 mb-3">
+                        <img src="/pictures/knifesPictograms/origin.webp" width="280" alt="Държава на произход">
+                        <div>
+                            <div class="fs-md text-muted">Държава на произход</div>
+                            <div class="fw-semibold"><?= htmlspecialchars($originCountry, ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                 </div>
+                <?php endif; ?>
+            </div><!-- /.ir2-left -->
+
+            <!-- MIDDLE column: title + rating + description stacked on ≥768px.
+                 On mobile the wrapper is display:contents, children ordered by CSS -->
+            <div class="ir2-mid">
+            <!-- TITLE + manufacturer + code (first block on mobile) -->
+            <div class="ir2-title">
+                <h1 class="mb-0 mt-0"><?= $escaped_name ?></h1>
 
                 <div class="d-flex align-items-baseline ">
 
@@ -675,7 +862,7 @@ require_once __DIR__ . '/header.php';
                         if (!empty($info_item['brand_file']))
                         {
                             ?>
-                            от <span class="brand-logo ms-2"><img src="/brands/<?=$info_item['brand_id']?>/<?=$info_item['brand_file']?>" alt="<?=$info_item['brands']?> logo" /> </span>
+                            от <span class="brand-logo ms-2"><img src="/brands/<?=$info_item['brand_id']?>/<?=$info_item['brand_file']?>" alt="<?=$info_item['brands']?>" /> </span>
                             <?php
                         }
                         elseif (!empty($arr['brands'])){
@@ -686,24 +873,27 @@ require_once __DIR__ . '/header.php';
                     </div>
                     <div class="price_info  ms-auto border px-3 py-1 rounded">
                         <div class="code">
-                             <?=$info_item['code']?>
+                             <span id="item-code"><?= htmlspecialchars($displayCode, ENT_QUOTES, 'UTF-8') ?></span>
                         </div>
                     </div>
 
                 </div>
 
-                <!-- Rating (stars) -->
+            </div>
+
+            <!-- RATING + share -->
+            <div class="ir2-rating">
                 <div class="d-flex align-items-baseline  gap-3 mt-2">
-                    <div class="fs-5" aria-label="User rating">
-                        <span class="text-warning">★</span>
-                        <span class="text-warning">★</span>
-                        <span class="text-warning">★</span>
-                        <span class="text-warning">★</span>
-                        <span class="text-secondary">★</span>
-                    </div>
-                    <div class="text-muted small l">
-                        4.0 / 5 (128 reviews)
-                    </div>
+                    <a href="#customer-reviews" class="text-decoration-none d-flex align-items-baseline gap-3">
+                        <span class="fs-5" aria-label="Оценка от клиенти"><?= $rvStars((int) round($reviewStats['average'])) ?></span>
+                        <span class="text-muted small l">
+                            <?php if ($reviewStats['count'] > 0) : ?>
+                                <?= $rvE(number_format($reviewStats['average'], 1)) ?> / 5 (<?= (int) $reviewStats['count'] ?> <?= $reviewStats['count'] === 1 ? 'ревю' : 'ревюта' ?>)
+                            <?php else : ?>
+                                Още няма ревюта
+                            <?php endif; ?>
+                        </span>
+                    </a>
 
                     <!-- Bootstrap 5 share dropdown (SVG icons + separators + close button) -->
                     <div class="dropdown ms-auto">
@@ -714,7 +904,7 @@ require_once __DIR__ . '/header.php';
                                 id="shareDropdown"
                                 data-bs-toggle="dropdown"
                                 aria-expanded="false"
-                                aria-label="Share"
+                                aria-label="Сподели"
                         >
                             <!-- Share SVG -->
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-share" viewBox="0 0 16 16">
@@ -727,7 +917,7 @@ require_once __DIR__ . '/header.php';
                             <!-- Header with close icon -->
                             <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
                                 <span class="fw-semibold">Сподели</span>
-                                <button type="button" class="btn btn-sm btn-link text-decoration-none p-0" aria-label="Close"
+                                <button type="button" class="btn btn-sm btn-link text-decoration-none p-0" aria-label="Затвори"
                                         onclick="bootstrap.Dropdown.getInstance(document.getElementById('shareDropdown'))?.hide()">
                                     <!-- Close (X) SVG -->
                                     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -826,26 +1016,52 @@ require_once __DIR__ . '/header.php';
                     </div>
 
                 </div>
+            </div>
 
+            <!-- DESCRIPTION (main information text) -->
+            <div class="ir2-desc">
                 <hr class="hr-divider">
 
                 <div>
+                   
+
                     <?= $info_item['text'] ?>
                 </div>
             </div>
+            </div><!-- /.ir2-mid -->
 
-            <!-- COL 3: Price + delivery + qty + info + wishlist -->
-            <div class="flex-shrink-0 price">
+            <!-- PRICE + delivery + qty + info + wishlist -->
+            <div class="ir2-price">
                 <div class="border rounded p-3  price-panel">
                     <!-- Row 1: price -->
                     <div class="mb-3">
-                        <div class="px-2 py-2 d-inline-block rounded-1 main-price">€ <?=$info_item['price']?></div>
+                        <div id="item-price" class="px-2 py-2 d-inline-block rounded-1 main-price">€ <?= number_format($displayPrice, 2, '.', '') ?></div>
+
+                        <?php if ($hasVariantPicker): ?>
+                        <!-- Model / size picker — buttons are built by the variants script in $include_footer_js -->
+                        <div id="variant-picker" class="mt-3">
+                            <div id="variant-models" class="mb-2"></div>
+                            <div id="variant-sizes"></div>
+                        </div>
+                        <?php endif; ?>
                     </div>
+
+                    <?php if ($variants): ?>
+                    <!-- Variant data for the picker (read by JS) -->
+                    <script type="application/json" id="item-variants-data"><?= $variantsJson ?></script>
+                    <!-- Shown by JS when the selected variant is out of stock -->
+                    <div id="stock-out-js" class="d-none mb-2">
+                        <span class="text-danger">Не е в наличност.</span>
+                        <a href="/support.php">Свържете се с нас</a>
+                    </div>
+                    <?php endif; ?>
 
                     <!-- Row 2: Availability -->
                     <div>
-                        <?php if ((int)$info_item['ready'] > 0): ?>
-                            <span class="fw-semibold text-success">
+                        <?php if ($isPreorder): ?>
+                            <span id="stock-preorder" class="fw-semibold text-success">Предварителна поръчка &mdash; очаква се след <?= $rvE($preorderText) ?></span>
+                        <?php elseif ((int)$info_item['ready'] > 0): ?>
+                            <span id="stock-in" class="fw-semibold text-success">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-check-lg" viewBox="0 0 16 16">
                                     <path d="M12.736 3.97a.733.733 0 0 1 1.047 0c.286.289.29.756.01 1.05L7.88 12.01a.733.733 0 0 1-1.065.02L3.217 8.384a.757.757 0 0 1 0-1.06.733.733 0 0 1 1.047 0l3.052 3.093 5.4-6.425z"/>
                                 </svg>
@@ -853,27 +1069,33 @@ require_once __DIR__ . '/header.php';
                             </span>
                         <?php else: ?>
                             <span class="text-danger">Не е в наличност.</span>
-                            <a href="/inquiry">Свържи се с нас</a> <!-- ToDo да се направи страница за запитване, когато дадена стока e out of stok -->
+                            <a href="/support.php">Свържете се с нас</a> <!-- ToDo да се направи страница за запитване, когато дадена стока e out of stok -->
                         <?php endif; ?>
                     </div>
 
-                    <?php if ((int)$info_item['ready'] === 1): ?>
-                        <div class="mt-1 fs-md">
-                            <span class="text-danger  ms-4">ограничено количество</span>
-                        </div>
-                    <?php endif; ?>
+                    <!-- Always rendered, shown/hidden by the variants script when the selected variant changes -->
+                    <div id="stock-limited" class="mt-1 fs-md<?= !$isPreorder && (int)$info_item['ready'] === 1 ? '' : ' d-none' ?>">
+                        <span class="text-danger  ms-4">ограничено количество</span>
+                    </div>
 
-                    <!-- Row 2: delivery info -->
-                    <?php if ((int)$info_item['ready'] > 0): ?>
+                    <!-- Row 2: delivery info + quantity + buy buttons (hidden while the selected variant is out of stock) -->
+                    <div id="buy-block"<?= ((int)$info_item['ready'] > 0 || $isPreorder) ? '' : ' class="d-none"' ?>>
                     <div class="mb-4 mt-4">
-                        <div class="mb-2 fs-md">Най-бърза доставка <span class="fw-semibold">четвъртък, 5 март</span>.</div>
+                        <?php if ($isPreorder): ?>
+                        <div class="mb-2 fs-md">Изпраща се след <span class="fw-semibold"><?= $rvE($preorderText) ?></span>. Предварителната поръчка се прави отделно, плаща се при доставката и не може да се добави в количката.</div>
+                        <?php else: ?>
+                        <div class="mb-2 fs-md"><?= $rvE(delivery_time_text_CC()) ?></div>
+                        <?php endif; ?>
+                        <div class="mb-2 fs-md"><?= $rvE(shipping_price_text_CC()) ?></div>
+                        <?php if ($deliverTo !== null): ?>
                         <div class="fs-md">
                             <span class="a-text-bold"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-geo-alt" viewBox="0 0 16 16">
                               <path d="M12.166 8.94c-.524 1.062-1.234 2.12-1.96 3.07A32 32 0 0 1 8 14.58a32 32 0 0 1-2.206-2.57c-.726-.95-1.436-2.008-1.96-3.07C3.304 7.867 3 6.862 3 6a5 5 0 0 1 10 0c0 .862-.305 1.867-.834 2.94M8 16s6-5.686 6-10A6 6 0 0 0 2 6c0 4.314 6 10 6 10"/>
                               <path d="M8 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4m0 1a3 3 0 1 0 0-6 3 3 0 0 0 0 6"/>
                             </svg></span>
-                            <a href="#" class="text-decoration-none">Доставка до Никола Петков 6, Смолян 4701</a> <!-- ToDo да се направи модален прозорец, за смяна на адреса -->
+                            <a href="/addresses" class="text-decoration-none" title="Променете адресите си за доставка">Доставка до <?= $rvE($deliverTo) ?></a>
                         </div>
+                        <?php endif; ?>
                     </div>
 
                     <!-- Row 3: quantity dropdown -->
@@ -893,7 +1115,7 @@ require_once __DIR__ . '/header.php';
                             </svg>
 
                             <!-- Real select, invisible but clickable on top -->
-                            <select id="qty" name="quantity" class="hide_quantity_select" aria-label="Избери количество">
+                            <select id="qty" name="quantity" class="hide_quantity_select" aria-label="Изберете количество">
                                 <option value="1" selected>1</option>
                                 <option value="2">2</option>
                                 <option value="3">3</option>
@@ -912,24 +1134,39 @@ require_once __DIR__ . '/header.php';
 
 
                     <!-- Primary CTA -->
-                    <div class="d-grid gap-2 my-4">  <!-- ToDo да се направи закупуването на стока -->
-                        <button class="btn btn-warning rounded-pill text-nowrap item-button" title="Добави в количката">
+                    <div class="d-grid gap-2 my-4">
+                        <!-- Message shown above the buttons by the basket script -->
+                        <div id="basket-message" class="d-none" role="status" aria-live="polite"></div>
+                        <?php if (!$isPreorder): ?>
+                        <button id="add-to-basket" data-variant-id="<?= (int)($selVariant['id'] ?? 0) ?>"
+                                data-csrf="<?= $rvE(csrf_token()) ?>"
+                                class="btn btn-warning rounded-pill text-nowrap item-button"
+                                title="Добави в количката">
                             Добави в количката
                         </button>
-                        <button class="mt-3 btn btn-warning1  rounded-pill text-nowrap  item-button" title="Купи сега">
-                           Купи сега
+                        <?php endif; ?>
+                        <!-- Buy Now / Pre-order: this one product goes straight to checkout, the basket is not used -->
+                        <button id="buy-now" data-variant-id="<?= (int)($selVariant['id'] ?? 0) ?>"
+                                data-csrf="<?= $rvE(csrf_token()) ?>"
+                                class="<?= $isPreorder ? 'btn btn-warning' : 'mt-3 btn btn-warning1' ?> rounded-pill text-nowrap item-button"
+                                title="<?= $isPreorder ? 'Предварителна поръчка' : 'Купи сега' ?>">
+                            <?= $isPreorder ? 'Предварителна поръчка' : 'Купи сега' ?>
                         </button>
 
                     </div>
-                    <?php endif; ?>
+                    </div><!-- /#buy-block -->
                     <!-- Row 5: wishlist -->
                     <div class="fs-md mb-5 mt-4">
-                        <a href="#" class="text-decoration-none">
-                            <span class="me-1">♡</span> Добави в любими  <!-- ToDo да се направи wishlist -->
+                        <!-- Message shown above the link by the wishlist script -->
+                        <div id="wishlist-message" class="mb-2 d-none" role="status" aria-live="polite"></div>
+                        <a href="/wishlist" id="add-to-wishlist" class="text-decoration-none"
+                           data-product-id="<?= (int) $itemId ?>"
+                           data-csrf="<?= $rvE(csrf_token()) ?>">
+                            <span class="me-1" aria-hidden="true">♡</span> Добави в любими
                         </a>
                     </div>
 
-                    <?php if ((int)$info_item['ready'] > 0): ?>
+                    <?php if ((int)$info_item['ready'] > 0 || $isPreorder): ?>
                     <!-- Row 6: additional info -->
                     <div class="info-list my-4">
 
@@ -937,10 +1174,10 @@ require_once __DIR__ . '/header.php';
                         <div class="info-block mb-3">
                             <div class="info-title">Плащания</div>
                             <div class="tooltip-box">
-                                <span class="tip">Сигурни плащания</span>
+                                <span class="tip">Наложен платеж</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                    Предлагаме разнообразни сигурни методи на плащане, включително кредитни/дебитни карти, PayPal и Apple Pay. Всички транзакции са криптирани за защита на финансовата ви информация.
+                                    Плащате с наложен платеж: на куриера, когато получите пратката. Плащането с кредитна или дебитна карта очаквайте скоро. <a href="/pravna-informatsiya#payment-methods">Още</a>
                                 </span>
                             </div>
                         </div>
@@ -948,10 +1185,10 @@ require_once __DIR__ . '/header.php';
                         <div class="info-block mb-3">
                             <div class="info-title">Подаръчни опции</div>
                             <div class="tooltip-box">
-                                <span class="tip">Налично при плащане</span>
+                                <span class="tip">Налично при поръчката</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                    При плащане можете да добавите персонално послание, подаръчна касова бележка за лесно връщане и да поискате опаковане като подарък.
+                                  При поръчката можете да добавите персонално послание, подаръчна касова бележка за лесно връщане и опаковане като подарък.
                                 </span>
                             </div>
                         </div>
@@ -960,10 +1197,10 @@ require_once __DIR__ . '/header.php';
                         <div class="info-block mb-3">
                             <div class="info-title">Връщания</div> <!-- ToDo да се напишат и съгласуват Payments, Gift options, Returns, Legal warranty -->
                             <div class="tooltip-box">
-                                <span class="tip">Може да се върне в рамките на 30 дни</span>
+                                <span class="tip">Може да се върне до 14 дни от получаването</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                    Искаме да пазарувате с увереност. Ако не сте напълно доволни от покупката си, можете да върнете продукта в рамките на 30 дни от получаването. Продуктът трябва да е неизползван, в оригиналното си състояние и опаковка. След получаване и проверка ще обработим връщането съгласно нашата <a href="#">политика за връщане</a>.
+                                    Искаме да пазарувате с увереност. Ако не сте напълно доволни от покупката, можете да върнете продукта до 14 дни от получаването на поръчката. За да бъде приет, той трябва да е неизползван, в първоначалното си състояние и в оригиналната опаковка. След като получим и прегледаме върнатия продукт, ще възстановим сумата или ще го заменим според нашата <a href="/pravna-informatsiya#right-of-withdrawal">политика за връщане</a>.
                                 </span>
                             </div>
                         </div>
@@ -971,10 +1208,10 @@ require_once __DIR__ . '/header.php';
                         <div class="info-block mb-3">
                             <div class="info-title">Законова гаранция</div>
                             <div class="tooltip-box">
-                                <span class="tip">Налично</span>
+                                <span class="tip">Налична</span>
                                 <span class="tooltip-content">
                                     <span class="tooltip-close">&times;</span>
-                                    Този продукт има пълна законова гаранция на ЕС от 24 месеца съгласно европейското потребителско законодателство. <a href="#">Повече ...</a>
+                                    Този продукт има пълна законова гаранция от 24 месеца съгласно европейското потребителско законодателство. <a href="/pravna-informatsiya#legal-guarantee">Още ...</a>
                                 </span>
                             </div>
                         </div>
@@ -985,105 +1222,172 @@ require_once __DIR__ . '/header.php';
             </div>
         </div>
 
-        <!-- ROW 3: Customer reviews -->
-        <div class="row g-4 mt-4">
-            <!-- COL 1: Customer reviews (graphics/elements) -->
+        <!-- ROW 3: Customer reviews (anchor #customer-reviews is also the target of e-mail links) -->
+        <div class="row g-4 mt-4" id="customer-reviews" style="scroll-margin-top: 90px;">
+            <!-- COL 1: Overall -->
             <div class="col-12 col-lg-5">
                 <h2 class="h4 mb-3">Ревюта от клиенти</h2>
 
-                <!-- Example "graphics" blocks -->
+                <?php if (is_array($reviewFlash)) : ?>
+                    <div class="alert alert-<?= $reviewFlash['type'] === 'success' ? 'success' : 'danger' ?>" role="alert"><?= $rvE($reviewFlash['text'] ?? '') ?></div>
+                <?php endif; ?>
+
                 <div class="border rounded p-3">
                     <div class="d-flex align-items-center justify-content-between mb-2">
                         <div class="fw-semibold">Общо</div>
-                        <div class="text-muted small">4.0 / 5</div>
+                        <div class="text-muted small">
+                            <?php if ($reviewStats['count'] > 0) : ?>
+                                <?= $rvE(number_format($reviewStats['average'], 1)) ?> / 5 (<?= (int) $reviewStats['count'] ?>)
+                            <?php else : ?>
+                                Още няма ревюта
+                            <?php endif; ?>
+                        </div>
                     </div>
 
                     <!-- Rating distribution (simple progress bars) -->
-                    <div class="small mb-2 d-flex align-items-center gap-2">
-                        <div style="width:60px;">5 ★</div>
-                        <div class="progress flex-grow-1" style="height:10px;">
-                            <div class="progress-bar" style="width:55%"></div>
+                    <?php for ($s = 5; $s >= 1; $s--) : ?>
+                        <?php
+                        $cnt = (int) $reviewStats['distribution'][$s];
+                        $pct = $reviewStats['count'] > 0 ? (int) round($cnt * 100 / $reviewStats['count']) : 0;
+                        ?>
+                        <div class="small<?= $s > 1 ? ' mb-2' : '' ?> d-flex align-items-center gap-2">
+                            <div style="width:60px;"><?= $s ?> ★</div>
+                            <div class="progress flex-grow-1" style="height:10px;">
+                                <div class="progress-bar" style="width:<?= $pct ?>%"></div>
+                            </div>
+                            <div class="text-muted" style="width:45px; text-align:right;"><?= $pct ?>%</div>
                         </div>
-                        <div class="text-muted" style="width:45px; text-align:right;">55%</div>
-                    </div>
-
-                    <div class="small mb-2 d-flex align-items-center gap-2">
-                        <div style="width:60px;">4 ★</div>
-                        <div class="progress flex-grow-1" style="height:10px;">
-                            <div class="progress-bar" style="width:25%"></div>
-                        </div>
-                        <div class="text-muted" style="width:45px; text-align:right;">25%</div>
-                    </div>
-
-                    <div class="small mb-2 d-flex align-items-center gap-2">
-                        <div style="width:60px;">3 ★</div>
-                        <div class="progress flex-grow-1" style="height:10px;">
-                            <div class="progress-bar" style="width:12%"></div>
-                        </div>
-                        <div class="text-muted" style="width:45px; text-align:right;">12%</div>
-                    </div>
-
-                    <div class="small mb-2 d-flex align-items-center gap-2">
-                        <div style="width:60px;">2 ★</div>
-                        <div class="progress flex-grow-1" style="height:10px;">
-                            <div class="progress-bar" style="width:5%"></div>
-                        </div>
-                        <div class="text-muted" style="width:45px; text-align:right;">5%</div>
-                    </div>
-
-                    <div class="small d-flex align-items-center gap-2">
-                        <div style="width:60px;">1 ★</div>
-                        <div class="progress flex-grow-1" style="height:10px;">
-                            <div class="progress-bar" style="width:3%"></div>
-                        </div>
-                        <div class="text-muted" style="width:45px; text-align:right;">3%</div>
-                    </div>
+                    <?php endfor; ?>
                 </div>
             </div>
 
-            <!-- COL 2: Top reviews + two columns with review text -->
+            <!-- COL 2: Top reviews (stays empty when there are no written reviews) -->
             <div class="col-12 col-lg-7">
                 <div class="mb-3">
-                    <h2 class="h4 mb-0">Топ ревюта</h2>
-                    <div class="text-muted small">Най-полезните мнения от клиенти</div>
+                    <h2 class="h4 mb-0">Ревюта на купувачи</h2>
                 </div>
 
-                <div class="row g-3">
-                    <!-- Review column 1 -->
-                    <div class="col-12 col-md-6">
-                        <div class="border rounded p-3 h-100">
-                            <div class="d-flex align-items-center justify-content-between mb-2">
-                                <div class="fw-semibold">Иван П.</div>
-                                <div class="small text-muted">2026-01-10</div>
+                <?php if ($reviewTexts !== []) : ?>
+                    <div class="row g-3">
+                        <?php foreach ($reviewTexts as $rv) : ?>
+                            <?php $rvShown = $rvView($rv); ?>
+                            <div class="col-12 col-md-6">
+                                <div class="border rounded p-3 h-100" data-review-card>
+                                    <div class="d-flex align-items-start justify-content-between mb-2">
+                                        <div class="fw-semibold"><?= $rvE($rv['display_name']) ?></div>
+                                        <div class="small text-muted text-end">
+                                            <?= $rvE(substr((string) $rv['created_at'], 0, 10)) ?>
+                                            <?php if ($rvShown['original'] !== null) : ?>
+                                                <div><small><?= $rvShown['from'] !== '' ? sprintf('Преведено автоматично от %s', $rvE($rvShown['from'])) : 'Преведено автоматично' ?></small></div>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <div class="small mb-2">
+                                        <?= $rvStars((int) $rv['rating']) ?>
+                                        <span class="text-muted ms-2"><?= (int) $rv['rating'] ?>/5</span>
+                                        <?php if ((int) $rv['verified_purchase'] === 1) : ?>
+                                            <span class="badge text-bg-success ms-2">Потвърдена покупка</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="small" style="white-space: pre-wrap;" data-review-text><?= $rvE($rvShown['text']) ?></div>
+                                    <?php if ($rvShown['original'] !== null) : ?>
+                                        <div class="small d-none" style="white-space: pre-wrap;" lang="<?= $rvE($rvShown['lang']) ?>" data-review-original><?= $rvE($rvShown['original']) ?></div>
+                                        <button type="button" class="btn btn-link p-0 mt-2 small text-muted text-decoration-none" data-review-toggle
+                                                data-label-original="Покажи оригинала" data-label-translated="Покажи превода">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" class="me-1"><path d="M4.545 6.714 4.11 8H3l1.862-5h1.284L8 8H6.833l-.435-1.286H4.545zm1.634-.736L5.5 3.956h-.049l-.679 2.022H6.18z"/><path d="M0 2a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v3h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-3H2a2 2 0 0 1-2-2V2zm2-1a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H2zm7.138 9.995c.193.301.402.583.63.846-.748.575-1.673 1.001-2.768 1.292.178.217.451.635.555.867 1.125-.359 2.08-.844 2.886-1.494.777.665 1.739 1.165 2.93 1.472.133-.254.414-.673.629-.89-1.125-.253-2.057-.694-2.82-1.284.681-.747 1.222-1.651 1.621-2.757H14V8h-3v1.047h.765c-.318.844-.74 1.546-1.272 2.13a6.066 6.066 0 0 1-.415-.492 1.988 1.988 0 0 1-.94.31z"/></svg><span>Покажи оригинала</span>
+                                        </button>
+                                    <?php endif; ?>
+                                </div>
                             </div>
-                            <div class="small mb-2">
-                                <span class="text-warning">★</span><span class="text-warning">★</span><span class="text-warning">★</span><span class="text-warning">★</span><span class="text-secondary">★</span>
-                                <span class="text-muted ms-2">4/5</span>
-                            </div>
-                            <div class="small">
-                                Много добро качество, доставката беше бърза. Бих купил отново.
-                            </div>
-                        </div>
+                        <?php endforeach; ?>
                     </div>
-
-                    <!-- Review column 2 -->
-                    <div class="col-12 col-md-6">
-                        <div class="border rounded p-3 h-100">
-                            <div class="d-flex align-items-center justify-content-between mb-2">
-                                <div class="fw-semibold">Мария К.</div>
-                                <div class="small text-muted">2026-01-07</div>
-                            </div>
-                            <div class="small mb-2">
-                                <span class="text-warning">★</span><span class="text-warning">★</span><span class="text-warning">★</span><span class="text-secondary">★</span><span class="text-secondary">★</span>
-                                <span class="text-muted ms-2">3/5</span>
-                            </div>
-                            <div class="small">
-                                Описанието отговаря, но очаквах по-голям размер. Иначе е ОК.
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <?php endif; ?>
             </div>
+        </div>
+
+        <!-- ROW 3b: Write a review (form only for customers who may review; others see why not) -->
+        <div class="row g-4 mt-2">
+            <div class="col-12">
+                <h2 class="h4 mb-3">Напишете ревю</h2>
+            </div>
+
+            <?php if (!$reviewsReady) : ?>
+                <div class="col-12">
+                    <div class="border rounded p-3 small text-muted">Ревютата временно не са достъпни.</div>
+                </div>
+            <?php elseif ($reviewCustomer === null) : ?>
+                <div class="col-12">
+                    <div class="border rounded p-3 small">
+                        <?php if ($reviewBuyersOnly) : ?>
+                            Ревю могат да напишат само клиенти, поръчали този продукт от нашия сайт.
+                        <?php else : ?>
+                            Ревю могат да напишат само регистрирани клиенти.
+                        <?php endif; ?>
+                        Моля, <a href="/login">влезте в профила си</a>, за да напишете ревю, или <a href="/register">се регистрирайте</a>.
+                    </div>
+                </div>
+            <?php elseif (!$canReview && $myReview === null) : ?>
+                <div class="col-12">
+                    <div class="border rounded p-3 small">
+                        Ревю могат да напишат само клиенти, поръчали този продукт от нашия сайт.
+                    </div>
+                </div>
+            <?php elseif (!$canReview) : ?>
+                <div class="col-12">
+                    <div class="border rounded p-3 small">Вашето ревю за този продукт вече не може да се променя.</div>
+                </div>
+            <?php else : ?>
+                <form id="review-form" method="post" action="/review_save.php" class="d-none">
+                    <input type="hidden" name="csrf_token" value="<?= $rvE(csrf_token()) ?>">
+                    <input type="hidden" name="product_id" value="<?= $itemId ?>">
+                    <input type="hidden" name="back" value="<?= $rvE($_SERVER['REQUEST_URI'] ?? '/') ?>">
+                </form>
+
+                <!-- Rate this product -->
+                <div class="col-12 col-lg-5">
+                    <div class="border rounded p-3 h-100">
+                        <div class="fw-semibold mb-2">Оценете продукта</div>
+                        <?php if ($myReview !== null) : ?>
+                            <div class="small text-muted mb-2">
+                                Вече сте оценили този продукт<?= $myReview->isApproved() ? '.' : ' - ревюто ви чака одобрение.' ?>
+                                Можете да го промените по-долу.
+                            </div>
+                        <?php endif; ?>
+                        <div class="btn-group flex-wrap mb-2" role="group" aria-label="Rating">
+                            <?php for ($s = 1; $s <= 5; $s++) : ?>
+                                <input type="radio" class="btn-check" name="rating" id="rv-star-<?= $s ?>" value="<?= $s ?>"
+                                       form="review-form" required<?= $myReview !== null && $myReview->getRating() === $s ? ' checked' : '' ?>>
+                                <label class="btn btn-outline-warning" for="rv-star-<?= $s ?>"><?= $s ?> ★</label>
+                            <?php endfor; ?>
+                        </div>
+                        <?php if (trim($reviewCustomer->getDisplayName()) !== '') : ?>
+                            <div class="small mb-2">Вашето публично име: <strong><?= $rvE($reviewCustomer->getDisplayName()) ?></strong>
+                                <span class="text-muted">(можете да го смените в <a href="/profile">профила си</a>)</span></div>
+                        <?php else : ?>
+                            <div class="mb-2">
+                                <label for="rv-name" class="form-label small mb-1">Вашето публично име (показва се при ревюто)</label>
+                                <input type="text" class="form-control form-control-sm" id="rv-name" name="display_name"
+                                       form="review-form" minlength="3" maxlength="40" required autocomplete="off">
+                                <div id="rv-name-status" class="small mt-1" role="status" aria-live="polite"></div>
+                                <div class="form-text">Избирате го веднъж. Трябва да е уникално.</div>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
+                <!-- Your comment -->
+                <div class="col-12 col-lg-7">
+                    <div class="border rounded p-3 h-100">
+                        <label for="rv-text" class="form-label fw-semibold">Вашият коментар (по желание)</label>
+                        <textarea id="rv-text" name="text" form="review-form" class="form-control mb-2" rows="4"
+                                  maxlength="2000" placeholder="Споделете опита си с този продукт"><?= $myReview !== null ? $rvE($myReview->getText()) : '' ?></textarea>
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="small text-muted">Ревютата се публикуват след одобрение.</span>
+                            <button type="submit" form="review-form" class="btn btn-primary btn-sm"><?= $myReview !== null ? 'Обнови ревюто' : 'Изпрати ревю' ?></button>
+                        </div>
+                    </div>
+                </div>
+            <?php endif; ?>
         </div>
 
         <!-- ROW 4: Related items (6 columns) -->
@@ -1107,9 +1411,9 @@ require_once __DIR__ . '/header.php';
                                          class="card-img-top"
                                          alt="<?= htmlspecialchars($related['name']) ?>">
                                 <?php else: ?>
-                                    <img src="https://placehold.co/500x350?text=No+Image"
+                                    <img src="https://placehold.co/500x350?text=StayAliveShop"
                                          class="card-img-top"
-                                         alt="No image">
+                                         alt="Няма снимка">
                                 <?php endif; ?>
                             </a>
                             <div class="card-body p-2 d-flex flex-column ">
@@ -1135,12 +1439,13 @@ require_once __DIR__ . '/header.php';
         <div class="border rounded p-3  price-panel mt-5">
         <div class="d-flex align-items-center gap-3 mb-3 mt-4">
             <img src="/brands/<?= $info_item['brand_id'] ?>/<?= $info_item['brand_file'] ?>"
-                 alt="<?= htmlspecialchars($info_item['brands']) ?> logo"
+                 alt="<?= htmlspecialchars($info_item['brands']) ?>"
                  style="max-height: 100px; width: auto;">    <?php //ToDo да се направи система за управлението на брандовете , за всеки бранд освен лого да се сложи и някакъв текст. ?>
             <p class="mb-0">
                 <?= htmlspecialchars($info_item['brands']) ?> е доверена марка, зад която стоим.
                 Намерете пълната им гама от качествени продукти тук в StayAliveShop.
-                <a href="/brand/<?= $info_item['brand_id'] ?>" class="text-decoration-none fw-semibold">
+                <?php $brandSlug = $item->getBrandSlugById_CC((int)$info_item['brand_id']); ?>
+                <a href="/brand/<?= rawurlencode((string)$brandSlug) ?>" class="text-decoration-none fw-semibold">
                     Вижте всички продукти на <?= htmlspecialchars($info_item['brands']) ?> &rarr;
                 </a>
             </p>
@@ -1163,9 +1468,9 @@ require_once __DIR__ . '/header.php';
                                                  class="card-img-top"
                                                  alt="<?= htmlspecialchars($related['name']) ?>">
                                         <?php else: ?>
-                                            <img src="https://placehold.co/500x350?text=No+Image"
+                                            <img src="https://placehold.co/500x350?text=StayAliveShop"
                                                  class="card-img-top"
-                                                 alt="No image">
+                                                 alt="Няма снимка">
                                         <?php endif; ?>
                                     </a>
                                     <div class="card-body p-2 d-flex flex-column">
@@ -1216,7 +1521,7 @@ $include_footer_js=<<<'JS'
       return true;
     }
     // Fallback
-    prompt("Copy URL:", text);
+    prompt("Копирайте адреса:", text);
     return true;
   };
 
@@ -1287,7 +1592,7 @@ $include_footer_js=<<<'JS'
       try {
         await copyToClipboard(pageUrl);
       } catch {
-        prompt("Copy URL:", pageUrl);
+        prompt("Копирайте адреса:", pageUrl);
       }
 
       btnCopy.classList.add("is-loading");
@@ -1304,7 +1609,7 @@ $include_footer_js=<<<'JS'
 
       // IMPORTANT: never redirect mother window
       if (!win) {
-        alert("Popup blocked. Please allow popups for this site to share on Facebook.");
+        alert("Изскачащият прозорец е блокиран. Разрешете изскачащите прозорци за този сайт, за да споделите във Facebook.");
       }
       return;
     }
@@ -1394,8 +1699,379 @@ document.addEventListener('DOMContentLoaded', function () {
 
 });
 </script>
+<script>
+// Model / size picker: builds the buttons from #item-variants-data and keeps
+// price, code, stock, quantity list and the basket button in sync with the selected variant.
+(() => {
+  "use strict";
+
+  const dataEl = document.getElementById("item-variants-data");
+  if (!dataEl) return;
+
+  let data;
+  try {
+    data = JSON.parse(dataEl.textContent);
+  } catch (e) {
+    return;
+  }
+  const variants = data.variants || [];
+  if (!variants.length) return;
+
+  const byId = (id) => document.getElementById(id);
+  const priceEl = byId("item-price");
+  const codeEl = byId("item-code");
+  const stockIn = byId("stock-in");
+  const stockOut = byId("stock-out-js");
+  const stockLimited = byId("stock-limited");
+  const buyBlock = byId("buy-block");
+  const addBtn = byId("add-to-basket"); // not on a pre-order item
+  const buyBtn = byId("buy-now");
+  const qtySelect = byId("qty");
+  const qtyVal = byId("qty-val");
+  const modelsBox = byId("variant-models");
+  const sizesBox = byId("variant-sizes");
+
+  const MAX_QTY = 5;
+
+  // A variant without a model (default variant) uses key 0
+  const modelKey = (v) => (v.model === null ? 0 : v.model);
+
+  // Models in order of first appearance
+  const models = [];
+  variants.forEach((v) => {
+    if (!models.some((m) => m.key === modelKey(v))) {
+      models.push({ key: modelKey(v), name: v.name, pic: v.pic });
+    }
+  });
+
+  const variantsOfModel = (key) => variants.filter((v) => modelKey(v) === key);
+  // On a pre-order item no model or size is "sold out" (all of them have no stock)
+  const modelInStock = (key) => data.preorder || variantsOfModel(key).some((v) => v.instock > 0);
+
+  let current = variants.find((v) => v.id === data.selected) || variants[0];
+
+  const makeLabel = (text) => {
+    const el = document.createElement("div");
+    el.className = "fs-md fw-semibold mb-1";
+    el.textContent = text;
+    return el;
+  };
+
+  const makeButton = (text, active, soldOut, onClick) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-sm btn-outline-dark me-2 mb-2" + (active ? " active" : "") + (soldOut ? " opacity-50" : "");
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    if (soldOut) btn.title = "Не е в наличност";
+    btn.addEventListener("click", onClick);
+    return btn;
+  };
+
+  const renderModels = () => {
+    if (!modelsBox) return;
+    modelsBox.textContent = "";
+    if (models.length < 2) return;
+
+    modelsBox.appendChild(makeLabel("Model"));
+    models.forEach((m, i) => {
+      const btn = makeButton("", m.key === modelKey(current), !modelInStock(m.key), () => selectModel(m.key));
+      btn.appendChild(document.createTextNode(m.name || "Option " + (i + 1)));
+      modelsBox.appendChild(btn);
+    });
+  };
+
+  const renderSizes = () => {
+    if (!sizesBox) return;
+    sizesBox.textContent = "";
+    const sized = variantsOfModel(modelKey(current)).filter((v) => v.size !== null);
+    if (!sized.length) return;
+
+    sizesBox.appendChild(makeLabel("Size"));
+    sized.forEach((v) => {
+      const btn = makeButton("", v.id === current.id, !data.preorder && v.instock <= 0, () => selectVariant(v));
+      btn.textContent = v.size;
+      sizesBox.appendChild(btn);
+    });
+  };
+
+  // Show the picture of the chosen model by clicking the matching gallery thumbnail
+  const showModelPicture = (pic) => {
+    if (!pic) return;
+    const file = pic.split("/").pop();
+    const thumbs = Array.from(document.querySelectorAll(".ir2-thumbs [data-large]"));
+    const idx = thumbs.findIndex((t) => decodeURIComponent(t.getAttribute("data-large")).split("/").pop() === file);
+    if (idx < 0) return;
+    thumbs[idx].click();
+    const dot = document.querySelectorAll(".ir2-dots .ir2-dot")[idx];
+    if (dot) dot.click();
+  };
+
+  const apply = () => {
+    const price = current.price > 0 ? current.price : data.fallbackPrice;
+    if (priceEl) priceEl.textContent = "€ " + Number(price).toFixed(2);
+    if (codeEl) codeEl.textContent = current.code || data.fallbackCode;
+
+    const stock = current.instock;
+    const inStock = stock > 0;
+    const preorder = !!data.preorder; // item level: the server shows its own pre-order message
+    // When the page was rendered out of stock the server already shows its own message
+    if (stockIn && stockOut && !preorder) {
+      stockIn.classList.toggle("d-none", !inStock);
+      stockOut.classList.toggle("d-none", inStock);
+    }
+    if (stockLimited) stockLimited.classList.toggle("d-none", preorder || stock !== 1);
+    if (buyBlock) buyBlock.classList.toggle("d-none", !(inStock || preorder));
+    if (addBtn) addBtn.dataset.variantId = String(current.id);
+    if (buyBtn) buyBtn.dataset.variantId = String(current.id);
+
+    // Quantity list: 1..min(5, stock), keeps the chosen value when it still fits
+    if (qtySelect) {
+      const max = preorder ? MAX_QTY : Math.max(1, Math.min(MAX_QTY, stock));
+      const keep = Math.min(parseInt(qtySelect.value, 10) || 1, max);
+      qtySelect.textContent = "";
+      for (let q = 1; q <= max; q++) {
+        const opt = document.createElement("option");
+        opt.value = String(q);
+        opt.textContent = String(q);
+        if (q === keep) opt.selected = true;
+        qtySelect.appendChild(opt);
+      }
+      if (qtyVal) qtyVal.textContent = " " + keep;
+    }
+
+    renderModels();
+    renderSizes();
+  };
+
+  function selectVariant(v) {
+    current = v;
+    apply();
+  }
+
+  function selectModel(key) {
+    if (key === modelKey(current)) return;
+    const ofModel = variantsOfModel(key);
+    const next = ofModel.find((v) => v.instock > 0) || ofModel[0];
+    const model = models.find((m) => m.key === key);
+    selectVariant(next);
+    if (model) showModelPicture(model.pic);
+  }
+
+  apply();
+})();
+</script>
 JS;
 
+
+// Live check of the public name in the review form (only when the customer has no display name yet)
+$include_footer_js .= <<<'JS'
+<script>
+(function () {
+  var input = document.getElementById('rv-name');
+  var out = document.getElementById('rv-name-status');
+  if (!input || !out) return;
+  var timer = null;
+  var seq = 0;
+  var set = function (cls, text) { out.className = 'small mt-1 ' + cls; out.textContent = text; };
+
+  input.addEventListener('input', function () {
+    clearTimeout(timer);
+    var name = input.value.trim();
+    if (name === '') { set('text-muted', ''); return; }
+    set('text-muted', 'Checking...');
+    timer = setTimeout(function () {
+      var mine = ++seq;
+      fetch('/review_name_check.php?name=' + encodeURIComponent(name), {credentials: 'same-origin'})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (mine !== seq) return; // an older answer
+          set(d.ok ? 'text-success' : 'text-danger', (d.ok ? '✓ ' : '✗ ') + d.message);
+        })
+        .catch(function () { if (mine === seq) set('text-muted', ''); });
+    }, 400);
+  });
+})();
+</script>
+JS;
+
+// "Add to wishlist": adds the product by AJAX; a guest only gets a message above the link
+$include_footer_js .= <<<'JS'
+<script>
+(function () {
+  var link = document.getElementById('add-to-wishlist');
+  var box = document.getElementById('wishlist-message');
+  if (!link || !box) return;
+  var busy = false;
+
+  var show = function (cls, text, href, label) {
+    box.className = 'mb-2 ' + cls;
+    box.textContent = text;
+    if (href) {
+      var a = document.createElement('a');
+      a.href = href;
+      a.className = 'ms-2';
+      a.textContent = label;
+      box.appendChild(a);
+    }
+  };
+
+  // Guest message: the words "log in" become a link to the login page
+  var showLogin = function (text) {
+    var parts = text.split(/влезте/i);
+    if (parts.length !== 2) {
+      show('text-danger', text, '/login', 'Вход');
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = '/login';
+    a.className = 'fw-semibold text-decoration-underline';
+    a.textContent = 'влезте';
+    box.className = 'mb-2 text-danger';
+    box.replaceChildren(parts[0], a, parts[1]);
+  };
+
+  link.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (busy) return;
+    busy = true;
+
+    var body = new FormData();
+    body.append('product_id', link.dataset.productId);
+    body.append('csrf_token', link.dataset.csrf);
+
+    fetch('/wishlist_ajax.php', { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.success) {
+          show('text-success', d.message, '/wishlist', 'Виж любимите');
+          return;
+        }
+        if (d.login_required) {
+          showLogin(d.message);
+          return;
+        }
+        show('text-danger', d.message);
+      })
+      .catch(function () { show('text-danger', 'Нещо се обърка. Моля, опитайте отново.'); })
+      .finally(function () { busy = false; });
+  });
+})();
+</script>
+JS;
+
+// "Buy Now" / "Pre-order": the selected variant and quantity go straight to checkout (cart_ajax.php, action "buynow")
+$include_footer_js .= <<<'JS'
+<script>
+(function () {
+  var btn = document.getElementById('buy-now');
+  var box = document.getElementById('basket-message');
+  if (!btn || !box) return;
+  var busy = false;
+
+  btn.addEventListener('click', function () {
+    var variantId = btn.dataset.variantId;
+    if (busy || !variantId || variantId === '0') return;
+    busy = true;
+
+    var qtySelect = document.getElementById('qty');
+    var body = new FormData();
+    body.append('action', 'buynow');
+    body.append('variant_id', variantId);
+    body.append('quantity', qtySelect ? qtySelect.value : '1');
+    body.append('csrf_token', btn.dataset.csrf);
+
+    fetch('/cart_ajax.php', { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.success && d.redirect) {
+          window.location.href = d.redirect;
+          return;
+        }
+        box.className = 'text-danger';
+        box.textContent = d.message || 'Нещо се обърка. Моля, опитайте отново.';
+        busy = false;
+      })
+      .catch(function () {
+        box.className = 'text-danger';
+        box.textContent = 'Нещо се обърка. Моля, опитайте отново.';
+        busy = false;
+      });
+  });
+})();
+</script>
+JS;
+
+// "Add to basket": adds the selected variant by AJAX (cart_ajax.php) and updates the header counter
+$include_footer_js .= <<<'JS'
+<script>
+(function () {
+  var btn = document.getElementById('add-to-basket');
+  var box = document.getElementById('basket-message');
+  if (!btn || !box) return;
+  var busy = false;
+
+  var show = function (cls, text, withLink) {
+    box.className = cls;
+    box.textContent = text;
+    if (withLink) {
+      var a = document.createElement('a');
+      a.href = '/cart';
+      a.className = 'ms-2';
+      a.textContent = 'Към количката';
+      box.appendChild(a);
+    }
+  };
+
+  btn.addEventListener('click', function () {
+    var variantId = btn.dataset.variantId;
+    if (busy || !variantId || variantId === '0') return;
+    busy = true;
+
+    var qtySelect = document.getElementById('qty');
+    var body = new FormData();
+    body.append('action', 'add');
+    body.append('variant_id', variantId);
+    body.append('quantity', qtySelect ? qtySelect.value : '1');
+    body.append('csrf_token', btn.dataset.csrf);
+
+    fetch('/cart_ajax.php', { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.success) {
+          show('text-danger', d.message, false);
+          return;
+        }
+        show('text-success', d.message, true);
+
+        var count = document.getElementById('header-cart-count');
+        var total = document.getElementById('header-cart-total');
+        if (count) count.textContent = d.count;
+        if (total) total.textContent = d.total;
+      })
+      .catch(function () { show('text-danger', 'Нещо се обърка. Моля, опитайте отново.', false); })
+      .finally(function () { busy = false; });
+  });
+})();
+</script>
+JS;
+
+// Review "show original / show translation" (reviews translated by the shop)
+$include_footer_js .= <<<'JS'
+<script>
+document.addEventListener('click', function (event) {
+  var btn = event.target.closest('[data-review-toggle]');
+  if (!btn) return;
+  var card = btn.closest('[data-review-card]');
+  var translated = card.querySelector('[data-review-text]');
+  var original = card.querySelector('[data-review-original]');
+  var showingOriginal = original.classList.contains('d-none');
+  original.classList.toggle('d-none', !showingOriginal);
+  translated.classList.toggle('d-none', showingOriginal);
+  btn.querySelector('span').textContent = showingOriginal ? btn.dataset.labelTranslated : btn.dataset.labelOriginal;
+});
+</script>
+JS;
 
 require_once __DIR__ . '/footer.php';
 ?>

@@ -1,0 +1,9 @@
+/src/Vendor/autoload.php
+/src/Vendor/composer/
+/src/settings17/mail_config.php
+/src/settings17/stripe_config.php
+/src/settings17/ai_config.php
+/migrations_dumps/
+/src/settings17/support_config.php
+/src/settings17/order_config.php
+/src/settings17/incfp.php

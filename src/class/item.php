@@ -5248,6 +5248,342 @@ class Item
         return array_slice($results, 0, $limit);
     }
 
+    /**
+     * Clean a search term for FULLTEXT BOOLEAN MODE and add the prefix wildcard.
+     * Returns '' when nothing searchable is left (the term was only special characters).
+     */
+    private function searchFtQuery_CC(string $term): string
+    {
+        $ftTerm = preg_replace('/[+\-><()~*"@]+/', ' ', $term);
+        $ftTerm = trim(preg_replace('/\s+/', ' ', (string)$ftTerm));
+        return $ftTerm === '' ? '' : $ftTerm . '*';
+    }
+
+    /**
+     * Products for the /search page: name/plain_text FULLTEXT or SKU prefix.
+     * Best match first (SKU prefix = 1.8, FULLTEXT = relevance * 1.2), then newest.
+     * Same row shape as getItemsByBrand_CC(), so the product card markup is shared.
+     */
+    public function searchItemsPage_CC(string $term, int $limit, int $offset): array
+    {
+        $ftQuery = $this->searchFtQuery_CC($term);
+        if ($ftQuery === '') {
+            return [];
+        }
+        $lang        = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $menuSlugCol = self::langCols_CC()['slug'];
+        $skuLike     = addcslashes($term, '%_\\') . '%';
+
+        $sql = $this->db_obj->prepare(
+            "SELECT im.id,
+                    it.name,
+                    it.price,
+                    b.name AS brand_name,
+                    it.url,
+                    f.file_name,
+                    im.ready,
+                    m.{$menuSlugCol} AS category_name,
+                    im.preorder_date
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = ?
+             INNER JOIN brands AS b ON im.brand = b.id
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             INNER JOIN menu AS m ON im.category = m.id
+             WHERE im.unvisible = 0
+               AND it.is_active = 1
+               AND (MATCH(it.name, it.plain_text) AGAINST (? IN BOOLEAN MODE)
+                    OR im.code LIKE ?)
+             GROUP BY im.id
+             ORDER BY GREATEST(
+                          MATCH(it.name, it.plain_text) AGAINST (? IN BOOLEAN MODE) * 1.2,
+                          IF(im.code LIKE ?, 1.8, 0)
+                      ) DESC,
+                      im.id DESC
+             LIMIT ? OFFSET ?"
+        );
+        $sql->bindValue(1, $lang);
+        $sql->bindValue(2, $ftQuery);
+        $sql->bindValue(3, $skuLike);
+        $sql->bindValue(4, $ftQuery);
+        $sql->bindValue(5, $skuLike);
+        $sql->bindValue(6, $limit, PDO::PARAM_INT);
+        $sql->bindValue(7, $offset, PDO::PARAM_INT);
+        $sql->execute();
+
+        $items = [];
+        foreach ($sql as $row) {
+            $items[] = [
+                'id'            => $row[0],
+                'name'          => $row[1],
+                'price'         => (float)$row[2],
+                'brand'         => $row[3],
+                'url'           => $row[4],
+                'pic'           => $row[5],
+                'ready'         => (int)$row[6],
+                'category_name' => (string)($row[7] ?? ''),
+                'preorder_date' => self::activePreorderDate_CC($row[8] ?? null),
+            ];
+        }
+        return $items;
+    }
+
+    /**
+     * Number of products found for the /search page (same conditions as searchItemsPage_CC()).
+     */
+    public function countSearchItems_CC(string $term): int
+    {
+        $ftQuery = $this->searchFtQuery_CC($term);
+        if ($ftQuery === '') {
+            return 0;
+        }
+        $lang    = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $skuLike = addcslashes($term, '%_\\') . '%';
+
+        $sql = $this->db_obj->prepare(
+            "SELECT COUNT(DISTINCT im.id)
+             FROM items_main AS im
+             INNER JOIN item_translations AS it
+                 ON it.item_id = im.id AND it.lang = ?
+             INNER JOIN brands AS b ON im.brand = b.id
+             INNER JOIN files AS f
+                 ON im.id = f.id_items AND f.application = 'miniPic'
+             INNER JOIN menu AS m ON im.category = m.id
+             WHERE im.unvisible = 0
+               AND it.is_active = 1
+               AND (MATCH(it.name, it.plain_text) AGAINST (? IN BOOLEAN MODE)
+                    OR im.code LIKE ?)"
+        );
+        $sql->execute([$lang, $ftQuery, $skuLike]);
+        return (int)$sql->fetchColumn();
+    }
+
+    /**
+     * Pages and stories (object table) matching the term, for the /search page.
+     * No score cut-off: every FULLTEXT match is returned, best first.
+     *
+     * @return array<int, array{type:string, name:string, url:string}>
+     */
+    public function searchPages_CC(string $term, int $limit = 20): array
+    {
+        $ftQuery = $this->searchFtQuery_CC($term);
+        if ($ftQuery === '') {
+            return [];
+        }
+        $lang = defined('SITE_LANG') ? SITE_LANG : 'en';
+
+        $sql = $this->db_obj->prepare(
+            "SELECT title, url, type
+             FROM object
+             WHERE language = ?
+               AND del      = '0'
+               AND type     IN (1, 2)
+               AND MATCH(title, plain_text) AGAINST (? IN BOOLEAN MODE)
+             ORDER BY MATCH(title, plain_text) AGAINST (? IN BOOLEAN MODE) DESC
+             LIMIT ?"
+        );
+        $sql->bindValue(1, $lang);
+        $sql->bindValue(2, $ftQuery);
+        $sql->bindValue(3, $ftQuery);
+        $sql->bindValue(4, $limit, PDO::PARAM_INT);
+        $sql->execute();
+
+        $out = [];
+        foreach ($sql->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $isStory = (int)$row['type'] === 2;
+            $out[] = [
+                'type' => $isStory ? 'story' : 'page',
+                'name' => $row['title'],
+                'url'  => ($isStory ? '/stories/' : '/') . ltrim((string)$row['url'], '/'),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Total number of matches (products + pages/stories) for the "See all N results" dropdown row.
+     */
+    public function countSearchAll_CC(string $term): int
+    {
+        return $this->countSearchItems_CC($term) + count($this->searchPages_CC($term, 20));
+    }
+
+    // ── "Did you mean ...?" for searches with no results ──────────────────────
+
+    /**
+     * Latin "skeleton" of a word, used only to compare spellings: Cyrillic is transliterated,
+     * then letters that sound alike are folded (c/q->k, y/j->i, w->v, ph->f, ck->k) and double
+     * letters are collapsed. "Spyderco", "Spyderko" and "спайдерко" give nearly the same skeleton.
+     */
+    private static function searchSkeleton_CC(string $word): string
+    {
+        static $cyr = [
+            'а' => 'a', 'б' => 'b', 'в' => 'v', 'г' => 'g', 'д' => 'd', 'е' => 'e', 'ж' => 'zh',
+            'з' => 'z', 'и' => 'i', 'й' => 'y', 'к' => 'k', 'л' => 'l', 'м' => 'm', 'н' => 'n',
+            'о' => 'o', 'п' => 'p', 'р' => 'r', 'с' => 's', 'т' => 't', 'у' => 'u', 'ф' => 'f',
+            'х' => 'h', 'ц' => 'ts', 'ч' => 'ch', 'ш' => 'sh', 'щ' => 'sht', 'ъ' => 'a',
+            'ь' => 'y', 'ю' => 'yu', 'я' => 'ya',
+        ];
+        $w = strtr(mb_strtolower($word, 'UTF-8'), $cyr);
+        $w = preg_replace('/[^a-z0-9]+/', '', $w) ?? '';
+        $w = strtr($w, ['ph' => 'f', 'ck' => 'k']);
+        $w = strtr($w, ['c' => 'k', 'q' => 'k', 'y' => 'i', 'j' => 'i', 'w' => 'v', 'x' => 'ks']);
+        return preg_replace('/(.)\1+/', '$1', $w) ?? $w;
+    }
+
+    /**
+     * Split a text into dictionary words: at least 3 characters and at least one letter.
+     *
+     * @return string[]
+     */
+    private static function searchWords_CC(string $text): array
+    {
+        $out = [];
+        foreach (preg_split('/[\s,;:\/()]+/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $raw) {
+            $w = preg_replace('/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/u', '', $raw) ?? '';
+            if (mb_strlen($w, 'UTF-8') >= 3 && preg_match('/\p{L}/u', $w)) {
+                $out[] = $w;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Dictionary for spelling suggestions: brand names, blade steels and words of the product
+     * names (current site language). Cached in a temp file WITHOUT an expiry time: the file is
+     * deleted by clearSearchDictionary_CC() whenever a product, a brand or a blade steel is
+     * saved in the WMS, and the next search with no results builds a new one.
+     *
+     * @return array<string, array{w:string, s:string, f:int}>  lower-case word => display form,
+     *         skeleton, weight (brands 50, blade steels 20, product-name words 1 per use)
+     */
+    private function getSearchDictionary_CC(): array
+    {
+        $lang = defined('SITE_LANG') ? SITE_LANG : 'en';
+        $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'sas_search_dict_' . md5(__DIR__ . $lang) . '.json';
+        if (is_file($file)) {
+            $cached = json_decode((string)file_get_contents($file), true);
+            if (is_array($cached) && $cached !== []) {
+                return $cached;
+            }
+        }
+
+        $dict = [];
+        $add = static function (string $text, int $weight) use (&$dict): void {
+            foreach (self::searchWords_CC($text) as $w) {
+                $key = mb_strtolower($w, 'UTF-8');
+                if (isset($dict[$key])) {
+                    $dict[$key]['f'] += $weight;
+                    continue;
+                }
+                $skeleton = self::searchSkeleton_CC($w);
+                if (strlen($skeleton) >= 3) {
+                    $dict[$key] = ['w' => $w, 's' => $skeleton, 'f' => $weight];
+                }
+            }
+        };
+
+        foreach ($this->db_obj->query("SELECT name FROM brands WHERE del = 0")->fetchAll(PDO::FETCH_COLUMN) as $name) {
+            $add((string)$name, 50);
+        }
+        $steelNameCol = self::langCols_CC()['name']; // name_en or name_bg
+        foreach ($this->db_obj->query(
+            "SELECT fv.{$steelNameCol}
+             FROM filter_values AS fv
+             JOIN filter_groups AS fg ON fg.id = fv.group_id
+             WHERE fg.code = 'blade_steel' AND fg.is_active = 1 AND fv.is_active = 1"
+        )->fetchAll(PDO::FETCH_COLUMN) as $name) {
+            $add((string)$name, 20);
+        }
+        $stmt = $this->db_obj->prepare(
+            "SELECT it.name
+             FROM item_translations AS it
+             JOIN items_main AS im ON im.id = it.item_id
+             WHERE it.lang = ? AND it.is_active = 1 AND im.unvisible = 0"
+        );
+        $stmt->execute([$lang]);
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $name) {
+            $add((string)$name, 1);
+        }
+
+        @file_put_contents($file, json_encode($dict, JSON_UNESCAPED_UNICODE), LOCK_EX);
+        return $dict;
+    }
+
+    /**
+     * Delete the cached spelling dictionaries of ALL sites (.eu and .bg: one file per site and
+     * language in the temp folder). Call it AFTER the data was saved (after the commit).
+     * The next search with no results builds a new dictionary from the database.
+     */
+    public function clearSearchDictionary_CC(): void
+    {
+        foreach (glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'sas_search_dict_*.json') ?: [] as $file) {
+            @unlink($file);
+        }
+    }
+
+    /**
+     * "Did you mean" for a search that found nothing. Every word that is not a known word is
+     * replaced by the closest dictionary word (Levenshtein on the skeletons: 1 mistake for
+     * short words, 2 for longer; ties go to the heavier word). Returns null when nothing was
+     * changed, or when the corrected search would find nothing too.
+     */
+    public function suggestSearchTerm_CC(string $term): ?string
+    {
+        // A spelling hint is optional: any failure here must never break the search page
+        try {
+            $dict = $this->getSearchDictionary_CC();
+        } catch (Throwable $e) {
+            return null;
+        }
+        if ($dict === []) {
+            return null;
+        }
+
+        $changed = false;
+        $out     = [];
+        foreach (preg_split('/\s+/u', trim($term), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $lower    = mb_strtolower($word, 'UTF-8');
+            $skeleton = self::searchSkeleton_CC($word);
+            if (isset($dict[$lower]) || strlen($skeleton) < 3) {
+                $out[] = $word;
+                continue;
+            }
+            $maxDist  = strlen($skeleton) <= 5 ? 1 : 2;
+            $best     = null;
+            $bestDist = 99;
+            $bestW    = 0;
+            foreach ($dict as $entry) {
+                if (abs(strlen($entry['s']) - strlen($skeleton)) > $maxDist) {
+                    continue;
+                }
+                $dist = levenshtein($skeleton, $entry['s']);
+                if ($dist > $maxDist) {
+                    continue;
+                }
+                if ($dist < $bestDist || ($dist === $bestDist && $entry['f'] > $bestW)) {
+                    $best     = $entry['w'];
+                    $bestDist = $dist;
+                    $bestW    = $entry['f'];
+                }
+            }
+            if ($best !== null && mb_strtolower($best, 'UTF-8') !== $lower) {
+                $out[]   = $best;
+                $changed = true;
+            } else {
+                $out[] = $word;
+            }
+        }
+
+        if (!$changed) {
+            return null;
+        }
+        $suggestion = implode(' ', $out);
+        // Never offer a dead end: the corrected search must find something
+        return $this->countSearchAll_CC($suggestion) > 0 ? $suggestion : null;
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // BRAND MANAGEMENT (_CC methods)
     // ══════════════════════════════════════════════════════════════════════════

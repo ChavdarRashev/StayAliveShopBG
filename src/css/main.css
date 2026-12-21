@@ -1640,6 +1640,19 @@ img[style*="float:right"] {
     text-decoration: none;
 }
 
+/* "See all N results" - last row of the dropdown, dark and bold */
+.search-dropdown .search-dropdown-item--all {
+    justify-content: center;
+    text-align: center;
+    background: #f7f4ec;
+}
+
+.search-dropdown .search-dropdown-item--all .search-dropdown-item__name {
+    color: #000;
+    font-weight: 700;
+    text-decoration: none;
+}
+
 .search-dropdown-item__img {
     width: 88px;
     height: 88px;

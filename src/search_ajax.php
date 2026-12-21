@@ -13,7 +13,7 @@ require_once __DIR__ . '/settings17/incl.php';
 $q = trim((string) ($_GET['q'] ?? ''));
 
 if (mb_strlen($q, 'UTF-8') < 4) {
-    echo json_encode([]);
+    echo json_encode(['results' => [], 'total' => 0]);
     exit();
 }
 
@@ -35,15 +35,25 @@ try {
     $output = [];
     foreach ($results as $r) {
         $output[] = [
-            'type'  => $r['type'],
-            'name'  => $r['name'],
-            'url'   => $r['url'],
-            'img'   => $r['img'],
-            'score' => $r['score'] ?? null,  // TODO: remove after troubleshooting
+            'type' => $r['type'],
+            'name' => $r['name'],
+            'url'  => $r['url'],
+            'img'  => $r['img'],
         ];
     }
 
-    echo json_encode($output, JSON_UNESCAPED_UNICODE);
+    // total = all matches shown on /search (for the "See all N results" row)
+    // "Did you mean ...?" only when nothing was found
+    $suggestion = $output === [] ? $searchItem->suggestSearchTerm_CC($q) : null;
+
+    echo json_encode(
+        [
+            'results'    => $output,
+            'total'      => $searchItem->countSearchAll_CC($q),
+            'suggestion' => $suggestion,
+        ],
+        JSON_UNESCAPED_UNICODE
+    );
 
 } catch (Throwable $e) {
     http_response_code(500);

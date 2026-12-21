@@ -80,6 +80,12 @@ if ($_routeRaw !== '') {
             exit();
         }
 
+        // 5a1. Full search results page (/search?q=term)
+        if ($seg1 === 'search') {
+            require __DIR__ . '/search.php';
+            exit();
+        }
+
         // 5b. Customer registration page
         if ($seg1 === 'register') {
             require __DIR__ . '/register.php';

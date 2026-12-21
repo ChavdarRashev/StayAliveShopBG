@@ -125,8 +125,10 @@ $_cartSummary = $cartSummary ?? cart_summary_CC($DBconnector, $_sessionCustomerI
 
                 <div class="col flex-grow-1 px-5 dx-5" id="search">
                     <div class="search-wrapper">
-                    <div class="search-container">
+                    <form class="search-container" id="site-search-form" action="/search" method="get" role="search">
                         <input type="text"
+                               name="q"
+                               maxlength="100"
                                class="search-input"
                                id="site-search-input"
                                placeholder="Търсене"
@@ -139,10 +141,10 @@ $_cartSummary = $cartSummary ?? cart_summary_CC($DBconnector, $_sessionCustomerI
                         </button>
                         -->
 
-                        <button class="search-button">
+                        <button type="submit" class="search-button" aria-label="Търсене">
                             <svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" height="1.4em" viewBox="0 0 56.4 54" style="enable-background:new 0 0 56.4 54;" xml:space="preserve"><style type="text/css">.search0{fill:none;}.search1{fill:none;stroke:currentColor;stroke-width:4;}.search2{fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;}</style><rect id="backgroundrect" x="3.4" y="2.8" class="search0" width="49.4" height="47.5"/><g><circle id="svg_1" class="search1" cx="21.7" cy="21.5" r="16"/><path id="svg_2" class="search1" d="M16,27.5c-3.5-2.8-4-7.8-1.3-11.2c1.1-1.4,2.6-2.3,4.3-2.8"/><line id="svg_3" class="search2" x1="35.2" y1="38.3" x2="44.4" y2="47.6"/><line id="svg_4" class="search2" x1="39.8" y1="33.7" x2="49.4" y2="43.1"/><path id="svg_5" class="search1" d="M44.5,47.7c1.4,1.3,3.5,1.3,4.7,0c1.2-1.3,1.4-3.4,0-4.6"/></g></svg>
                         </button>
-                    </div>
+                    </form>
                     </div><!-- /.search-wrapper -->
                 </div>
 
@@ -445,11 +447,19 @@ $_cartSummary = $cartSummary ?? cart_summary_CC($DBconnector, $_sessionCustomerI
     let lastQuery     = '';
 
     // ── Render results into dropdown ─────────────────────────────────────────
-    function renderResults(items) {
+    function renderResults(items, total, q, suggestion) {
         dropdown.innerHTML = '';
 
         if (!items.length) {
-            dropdown.innerHTML = '<div class="search-dropdown-empty">Няма намерени резултати</div>';
+            let html = '<div class="search-dropdown-empty">Няма намерени резултати</div>';
+            if (suggestion) {
+                // Spelling help: the closest known brand / steel / product word
+                html += '<a class="search-dropdown-item search-dropdown-item--all" href="/search?q=' +
+                    encodeURIComponent(suggestion) + '"><div class="search-dropdown-item__body">' +
+                    '<span class="search-dropdown-item__name">Да не би да търсите: ' +
+                    escHtml(suggestion) + '?</span></div></a>';
+            }
+            dropdown.innerHTML = html;
             dropdown.classList.add('is-open');
             return;
         }
@@ -477,18 +487,24 @@ $_cartSummary = $cartSummary ?? cart_summary_CC($DBconnector, $_sessionCustomerI
                 badgeHtml = '<span class="search-dropdown-item__badge search-dropdown-item__badge--page">страница</span>';
             }
 
-            const scoreHtml = (r.score !== undefined && r.score !== null)
-                ? ' <small style="color:#999;font-size:11px;">[' + parseFloat(r.score).toFixed(4) + ']</small>'
-                : '';  /* TODO: remove score display after troubleshooting */
             a.innerHTML = leftHtml +
                 '<div class="search-dropdown-item__body">' +
                     '<span class="search-dropdown-item__name">' + escHtml(r.name) + '</span>' +
-                    scoreHtml +
                     badgeHtml +
                 '</div>';
 
             dropdown.appendChild(a);
         });
+
+        // Last row: link to the full results page with the total number of matches
+        const all = document.createElement('a');
+        all.href = '/search?q=' + encodeURIComponent(q);
+        all.className = 'search-dropdown-item search-dropdown-item--all';
+        all.innerHTML = '<div class="search-dropdown-item__body">' +
+            '<span class="search-dropdown-item__name">' +
+            (total === 1 ? 'Виж 1 резултат' : 'Виж всички ' + total + ' резултата') +
+            ' \u2192</span></div>';
+        dropdown.appendChild(all);
 
         dropdown.classList.add('is-open');
     }
@@ -514,7 +530,7 @@ $_cartSummary = $cartSummary ?? cart_summary_CC($DBconnector, $_sessionCustomerI
             .then(function (r) { return r.json(); })
             .then(function (data) {
                 if (input.value.trim() === q) {
-                    renderResults(data);
+                    renderResults(data.results || [], data.total || 0, q, data.suggestion || '');
                 }
             })
             .catch(function () { hideDropdown(); });
@@ -536,6 +552,17 @@ $_cartSummary = $cartSummary ?? cart_summary_CC($DBconnector, $_sessionCustomerI
 
         debounceTimer = setTimeout(function () { doSearch(q); }, 300);
     });
+
+    // ── Submit (Enter or magnifier): only with 4+ characters ─────────────────
+    const form = document.getElementById('site-search-form');
+    if (form) {
+        form.addEventListener('submit', function (e) {
+            if (input.value.trim().length < 4) {
+                e.preventDefault();
+                input.focus();
+            }
+        });
+    }
 
     // ── Close on Escape or click outside ─────────────────────────────────────
     document.addEventListener('keydown', function (e) {
